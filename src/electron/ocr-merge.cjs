@@ -58,16 +58,23 @@ function supportedWhole(whole, candidates, isKnownWord) {
   return parts.every((part, i) => !i || (part.x - parts[i - 1].x - parts[i - 1].width >= -charWidth * 0.25
     && part.x - parts[i - 1].x - parts[i - 1].width <= Math.max(3, charWidth * 0.5)));
 }
-function mergeOcrWords(primary, supplement, { isKnownWord, verifiedWords = [] } = {}) {
+// lockedWords (the same objects as in primary/supplement) may already be on
+// screen. Confidence from two differently processed images is not comparable,
+// so later evidence may only add words around them; a verified crop re-read is
+// the one thing allowed to replace a locked word.
+function mergeOcrWords(primary, supplement, { isKnownWord, verifiedWords = [], lockedWords = [] } = {}) {
+  const locked = new Set(lockedWords);
   const candidates = [
-    ...(primary || []).filter(validWord).map(w => ({ ...w, pass: 'original', score: w.confidence + 8 })),
+    ...(primary || []).filter(validWord).map(w => ({ ...w, pass: 'original', score: w.confidence, locked: locked.has(w) })),
     ...(supplement || []).filter(w => validWord(w) && w.confidence >= (w.height >= 28 ? 35 : 60))
-      .map(w => ({ ...w, pass: 'enhanced', score: w.confidence })),
+      .map(w => ({ ...w, pass: 'enhanced', score: w.confidence, locked: locked.has(w) })),
     ...verifiedWords.filter(w => validWord(w) && w.confidence >= 70)
-      .map(w => ({ ...w, pass: 'verified', score: w.confidence })),
+      .map(w => ({ ...w, pass: 'verified', score: w.confidence, locked: false })),
   ];
-  for (const word of candidates) word.wholeEvidence = supportedWhole(word, candidates, isKnownWord);
+  // Locked words keep exactly the ordering they had when first shown.
+  for (const word of candidates) word.wholeEvidence = !word.locked && supportedWhole(word, candidates, isKnownWord);
   candidates.sort((a, b) => Number(b.pass === 'verified') - Number(a.pass === 'verified')
+    || Number(b.locked) - Number(a.locked)
     || Number(b.wholeEvidence) - Number(a.wholeEvidence) || b.score - a.score || b.width * b.height - a.width * a.height);
   const kept = [];
   for (const candidate of candidates) {
@@ -75,7 +82,7 @@ function mergeOcrWords(primary, supplement, { isKnownWord, verifiedWords = [] } 
       const { iou, coverage } = overlap(existing, candidate);
       return iou >= 0.35 || coverage >= 0.75;
     })) continue;
-    const { score, wholeEvidence, ...word } = candidate;
+    const { score, wholeEvidence, locked: _locked, ...word } = candidate;
     kept.push(word);
   }
   return rebuildLines(kept);

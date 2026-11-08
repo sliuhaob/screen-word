@@ -7,13 +7,83 @@ const { cleanDetectedWord, compoundComponents, expandCompoundWords } = require('
 const { extractWordsFromBlocks } = require('./src/electron/ocr-utils.cjs');
 const { planRecovery, acceptRecovery, MAX_RETRIES } = require('./src/electron/ocr-recovery.cjs');
 const word = (text, x, overrides = {}) => ({ text, x, y: 10, width: 40, height: 20, confidence: 85, lineId: '0', tokenIndex: x / 50, ...overrides });
-test('merge supplements missing words, deduplicates geometry and prioritizes raw evidence', () => {
+test('merge supplements missing words and deduplicates geometry', () => {
   const merged = mergeOcrWords([word('public', 0), word('updated', 50)], [word('public', 1), word('new', 100), word('noisy', 0, { confidence: 70 })]);
   assert.deepEqual(merged.map(w => w.text), ['public', 'updated', 'new']);
 });
 test('higher-confidence corrections win, without keeping nested wrong boxes', () => {
   assert.equal(mergeOcrWords([word('publlc', 0, { confidence: 55 })], [word('public', 1, { confidence: 92 })])[0].text, 'public');
   assert.equal(mergeOcrWords([word('repositories', 0, { width: 160 })], [word('po', 40, { width: 10, confidence: 60 })]).length, 1);
+});
+
+test('original-image fragments receive no score bonus over enhanced whole words', () => {
+  for (const [fragment, whole, rawConfidence] of [['ma', 'makes', 95], ['pa', 'unparalleled', 96]]) {
+    const merged = mergeOcrWords(
+      [word(fragment, 20, { width: 20, confidence: rawConfidence })],
+      [word(whole, 0, { width: 160, confidence: 96 })]
+    );
+    assert.deepEqual(merged.map(w => w.text), [whole]);
+  }
+  // The rule is symmetric: stronger original-image evidence still wins.
+  assert.equal(mergeOcrWords(
+    [word('makes', 0, { confidence: 97 })],
+    [word('ma', 0, { confidence: 96 })]
+  )[0].text, 'makes');
+});
+
+test('later original-image results do not replace as with a in as good as dead', async () => {
+  // Confidence from the other lane is not comparable: even a "stronger" fragment
+  // or a punctuation-tailed duplicate must not replace a word already shown.
+  for (const later of [
+    word('a', 100, { width: 20, confidence: 94 }),
+    word('a', 100, { width: 20, confidence: 99 }),
+    word('as', 101, { confidence: 99, breakAfter: true }),
+  ]) {
+    const raw = deferredLane(), extra = deferredLane(), partials = [];
+    const pipeline = new ScreenOcrPipeline(raw.lane, extra.lane);
+    const enhanced = ['as', 'good', 'as', 'dead'].map((text, i) => word(text, i * 50, { confidence: 96 }));
+    const pending = pipeline.recognize(capture(), { onPartial: p => partials.push(p) });
+    await tick();
+    extra.finish(enhanced);
+    await tick();
+    assert.deepEqual(partials[0].words.map(w => w.text), ['as', 'good', 'as', 'dead']);
+    raw.finish([later, word('ain', 200, { confidence: 90 })]);
+    const final = (await pending).words;
+    assert.deepEqual(final.map(w => w.text), ['as', 'good', 'as', 'dead', 'ain'], `${later.text} ${later.confidence}`);
+    assert.ok(!final[2].breakAfter);
+    assert.equal(new Set(final.slice(0, 4).map(w => w.lineId)).size, 1);
+  }
+});
+
+test('locked words outrank later overlapping words; only verified words replace them', () => {
+  const shown = word('top', 0, { width: 140, confidence: 89 });
+  const fragment = word('otch', 80, { width: 60, confidence: 93 });
+  assert.deepEqual(mergeOcrWords([fragment], [shown]).map(w => w.text), ['otch']);
+  assert.deepEqual(mergeOcrWords([fragment, word('too', 200)], [shown], { lockedWords: [shown] }).map(w => w.text), ['top', 'too']);
+  const verified = word('topnotch', 0, { width: 140, confidence: 96 });
+  assert.deepEqual(mergeOcrWords([fragment], [shown], { lockedWords: [shown], verifiedWords: [verified] }).map(w => w.text), ['topnotch']);
+  // Lock state never leaks into displayed words.
+  assert.equal('locked' in mergeOcrWords([], [shown], { lockedWords: [shown] })[0], false);
+});
+
+test('a shown fragment stays visible while re-read and is replaced only by a verified crop', async () => {
+  const part = word('ents', 95, { width: 45, confidence: 95 }), full = word('represents', 0, { width: 140, confidence: 96 });
+  let finishRaw;
+  const raw = { recognize: (_buffer, options) => options.pageSegMode === '7'
+    ? Promise.resolve({ words: [word('represents', 0, { y: 0, width: 140, confidence: 96 })] })
+    : new Promise(resolve => { finishRaw = () => resolve({ words: [full] }); }) };
+  const extra = { recognize: async () => ({ words: [part] }) };
+  const pipeline = new ScreenOcrPipeline(raw, extra, { lookup: () => ({ found: true }) });
+  const frame = { ...capture(), width: 1000, makeCrop: c => ({ buffer: Buffer.from('crop'), x: c.x, y: c.y, width: c.width, height: c.height }) };
+  const partials = [];
+  const pending = pipeline.recognize(frame, { onPartial: p => partials.push(p) });
+  await tick(); await tick();
+  assert.deepEqual(partials.map(p => p.words.map(w => w.text)), [['ents']]);
+  finishRaw();
+  const result = await pending;
+  assert.deepEqual(partials.map(p => [p.stage, p.words.map(w => w.text)]), [['first-pass', ['ents']], ['merged', ['ents']]]);
+  assert.deepEqual(result.recovery, { attempted: 1, accepted: ['represents'] });
+  assert.deepEqual(result.words.map(w => w.text), ['represents']);
 });
 test('weak extra small fragments are rejected; large captions may use lower confidence', () => {
   assert.equal(mergeOcrWords([], [word('xx', 0, { confidence: 40 })]).length, 0);

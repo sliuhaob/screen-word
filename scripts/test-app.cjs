@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..'),out=path.join(root,'.qa');fs.mkdirSync(out,{recursive:true});
-const env={...process.env,SCREEN_WORD_TEST_PAYLOAD:process.argv.includes('--portable')?'.qa/portable-check':'dist/win-unpacked'};
+const env={...process.env,SCREEN_WORD_TEST_PAYLOAD:process.env.SCREEN_WORD_TEST_PAYLOAD || (process.argv.includes('--portable')?'.qa/portable-check':'dist/win-unpacked')};
 delete env.ELECTRON_RUN_AS_NODE;
 const electron=require('electron');
 for(const file of ['scripts/generate-fixtures.cjs','test-ui.cjs','test-startup.cjs','scripts/test-ocr-app.cjs']) {

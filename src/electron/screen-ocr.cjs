@@ -38,7 +38,7 @@ class ScreenOcrPipeline {
       .update(capture.buffer).digest('hex');
     if (this.cache?.key === key) return { ...this.cache.result, cached: true };
     const enhanced = capture.makeSupplement();
-    let settledLanes = 0, publicationError = null;
+    let settledLanes = 0, publicationError = null, lockedWords = [];
     let publication = Promise.resolve();
     // Serialise display updates, but never make the other lane or local OCR
     // wait for painting. Final completion drains the bounded publication queue.
@@ -52,11 +52,15 @@ class ScreenOcrPipeline {
     };
     const observe = (job, original) => job.then(result => {
       settledLanes++;
-      if (settledLanes === 1) publish(() => {
+      if (settledLanes === 1) {
         const reliable = result.words.filter(w => w.confidence >= 80
           && (!this.mergeOptions.isKnownWord || this.mergeOptions.isKnownWord(w.text)));
-        return mergeOcrWords(original ? reliable : [], original ? [] : reliable, this.mergeOptions);
-      }, 'first-pass', () => settledLanes < 2);
+        // Lock these whether or not they get painted, so the final result does
+        // not depend on whether a display callback was attached.
+        lockedWords = reliable;
+        publish(() => mergeOcrWords(original ? reliable : [], original ? [] : reliable, this.mergeOptions),
+          'first-pass', () => settledLanes < 2);
+      }
       return result;
     }, error => { settledLanes++; throw error; });
     // Each lane owns a worker: concurrent setParameters/recognize calls on one
@@ -74,13 +78,17 @@ class ScreenOcrPipeline {
     let degraded = original.status === 'rejected' || supplement.status === 'rejected';
     const raw = original.status === 'fulfilled' ? original.value : { words: [], candidates: [] };
     const extra = supplement.status === 'fulfilled' ? supplement.value : { words: [], candidates: [] };
-    let words = mergeOcrWords(raw.words, extra.words, this.mergeOptions);
+    const mergeOptions = { ...this.mergeOptions, lockedWords };
+    let words = mergeOcrWords(raw.words, extra.words, mergeOptions);
     const planned = !degraded && capture.makeCrop
       ? planRecovery(raw.candidates, extra.candidates, words, this.mergeOptions.isKnownWord) : [];
     if (planned.length) {
       const merged = words;
-      // Hold suspect fragments while their complete word is being re-read.
-      publish(() => merged.filter(w => !planned.some(c => overlap(c, w).coverage >= .75)), 'merged');
+      const isLocked = w => lockedWords.some(l => l.text === w.text
+        && l.x === w.x && l.y === w.y && l.width === w.width && l.height === w.height);
+      // Hold suspect fragments while their complete word is being re-read, but
+      // never take back a word the first pass may already have shown.
+      publish(() => merged.filter(w => isLocked(w) || !planned.some(c => overlap(c, w).coverage >= .75)), 'merged');
     }
     const verifiedWords = [];
     // Bounded local retries reuse the two idle workers and the SAME frozen
@@ -99,7 +107,7 @@ class ScreenOcrPipeline {
         else if (retry.value) verifiedWords.push(retry.value);
       }
     }
-    if (verifiedWords.length) words = mergeOcrWords(raw.words, extra.words, { ...this.mergeOptions, verifiedWords });
+    if (verifiedWords.length) words = mergeOcrWords(raw.words, extra.words, { ...mergeOptions, verifiedWords });
     await publication;
     if (shouldStop()) return { stopped: true };
     if (publicationError) throw publicationError;

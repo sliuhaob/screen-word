@@ -33,7 +33,7 @@ const config = {
     {from:path.join(root,'LICENSE'),to:'APPLICATION-LICENSE.txt'},
     {from:path.join(root,'THIRD_PARTY_NOTICES.md'),to:'THIRD_PARTY_NOTICES.md'}
   ],
-  win:{target:[{target:'portable',arch:['x64']}],artifactName:'screen-word-v1.0-windows-x64.exe',signExecutable:false}
+  win:{target:[{target:'portable',arch:['x64']}],artifactName:'screen-word-v1.0.1-windows-x64.exe',signExecutable:false}
 };
 build({projectDir:root,config,targets:Platform.WINDOWS.createTarget(process.argv.includes('--dir')?'dir':'portable',Arch.x64)})
   .catch(error=>{console.error(error);process.exitCode=1;});
