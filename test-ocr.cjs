@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { mergeOcrWords } = require('./src/electron/ocr-merge.cjs');
-const { ScreenOcrPipeline, scaleWords } = require('./src/electron/screen-ocr.cjs');
+const { ScreenOcrPipeline, scaleWords, lookupWords } = require('./src/electron/screen-ocr.cjs');
 const { cleanDetectedWord, compoundComponents, expandCompoundWords } = require('./src/electron/ocr-utils.cjs');
 const { extractWordsFromBlocks } = require('./src/electron/ocr-utils.cjs');
 const { planRecovery, acceptRecovery, MAX_RETRIES } = require('./src/electron/ocr-recovery.cjs');
@@ -85,6 +85,58 @@ test('a shown fragment stays visible while re-read and is replaced only by a ver
   assert.deepEqual(result.recovery, { attempted: 1, accepted: ['represents'] });
   assert.deepEqual(result.words.map(w => w.text), ['represents']);
 });
+test('partial-overlap noise cannot interrupt a shown phrase in either lane order', async () => {
+  // Recorded 1920x1200 and 2048x1280 failures: all four words survived,
+  // but a shifted noise box was inserted between good and the second as.
+  const fixtures = [
+    { boxes: [[235,484,55,29],[316,469,123,53],[465,484,55,29],[548,469,134,44]], noise: ['oda',379,468,107,76,55] },
+    { boxes: [[250,516,59,31],[337,500,131,56],[496,516,59,31],[584,500,144,47]], noise: ['a',474,487,51,76,76] },
+  ];
+  const phrase = 'as good as dead';
+  const lookup = text => ({ found: ['as','good','dead','a','later',phrase].includes(text), headword:text });
+  for (const fixture of fixtures) for (const enhancedFirst of [true, false]) for (const highConfidence of [false, true]) {
+    const raw = deferredLane(), extra = deferredLane(), partials = [];
+    const pipeline = new ScreenOcrPipeline(raw.lane, extra.lane, {lookup});
+    const shown = phrase.split(' ').map((text,i) => {
+      const [x,y,width,height] = fixture.boxes[i];
+      return word(text,x,{y,width,height,tokenIndex:i,confidence:96,breakAfter:i===3});
+    });
+    const [text,x,y,width,height,confidence] = fixture.noise;
+    const noise = word(text,x,{y,width,height,confidence:highConfidence?99:confidence});
+    const pending = pipeline.recognize(capture(), {onPartial:p=>partials.push(p)});
+    await tick();
+    (enhancedFirst?extra:raw).finish(shown); await tick();
+    assert.ok(lookupWords(partials[0].words,lookup).some(w=>w.isPhrase && w.text===phrase));
+    (enhancedFirst?raw:extra).finish([noise, word('later',1000,{y:500,confidence:90})]);
+    const final = await pending;
+    assert.ok(lookupWords(final.words,lookup).some(w=>w.isPhrase && w.text===phrase), `${text}, enhancedFirst=${enhancedFirst}`);
+    assert.ok(!final.words.some(w=>w.text===text));
+    assert.ok(final.words.some(w=>w.text==='later'));
+  }
+});
+
+test('protected words still allow real neighbours, small box overlap and separate text rows', () => {
+  const shown = word('good',100,{width:100,height:40,tokenIndex:0});
+  const additions = [word('as',195,{width:40,height:40}), word('below',150,{y:52,width:80,height:40}), word('before',30,{width:60,height:40})];
+  const result = mergeOcrWords(additions,[shown],{lockedWords:[shown]});
+  assert.deepEqual(result.map(w=>w.text).sort(),['as','before','below','good']);
+  // A word genuinely occupying a gap is retained; missing source tokens are
+  // not hidden just to force an already-known dictionary phrase.
+  const ends = [word('take',0,{tokenIndex:0}),word('off',100,{tokenIndex:2})];
+  const gap = word('it',50,{confidence:75});
+  assert.deepEqual(mergeOcrWords([gap],ends,{lockedWords:ends}).map(w=>w.text),['take','it','off']);
+});
+
+test('verified crops can correct protected words and reject shifted duplicate fragments', () => {
+  const shown = word('as',496,{y:516,width:59,height:31,confidence:96});
+  const noise = word('a',474,{y:487,width:51,height:76,confidence:99});
+  const verified = {...shown,text:'us',confidence:90};
+  const result = mergeOcrWords([noise],[shown],{lockedWords:[shown],verifiedWords:[verified]});
+  assert.deepEqual(result.map(w=>w.text),['us']);
+  assert.equal('locked' in result[0],false);
+  assert.equal('score' in result[0],false);
+});
+
 test('weak extra small fragments are rejected; large captions may use lower confidence', () => {
   assert.equal(mergeOcrWords([], [word('xx', 0, { confidence: 40 })]).length, 0);
   assert.equal(mergeOcrWords([], [word('akasaka', 0, { confidence: 40, height: 60 })]).length, 1);

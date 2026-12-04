@@ -10,6 +10,17 @@ function validWord(w) {
     && ['x', 'y', 'width', 'height', 'confidence'].every(k => Number.isFinite(w[k]))
     && w.width > 0 && w.height > 0;
 }
+// Area-based deduplication misses tall, shifted noise boxes that invade an
+// already-shown word. They must not be inserted into its phrase as new tokens.
+// Compare letter geometry on each axis: keep the same 20% horizontal tolerance
+// used for adjacent phrase words, and allow genuinely separate text rows.
+function invadesWord(a, b) {
+  a = a.textBox || a; b = b.textBox || b;
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return width > Math.min(a.width, b.width) * 0.2
+    && height >= Math.min(a.height, b.height) * 0.65;
+}
 // Independent OCR passes use unrelated line IDs. Rebuild spatial lines without
 // allowing distant UI columns or rejected original tokens to form phrases.
 function rebuildLines(words) {
@@ -80,11 +91,12 @@ function mergeOcrWords(primary, supplement, { isKnownWord, verifiedWords = [], l
   for (const candidate of candidates) {
     if (kept.some(existing => {
       const { iou, coverage } = overlap(existing, candidate);
-      return iou >= 0.35 || coverage >= 0.75;
+      const protectedWord = existing.pass === 'verified' || (existing.locked && !candidate.locked);
+      return iou >= 0.35 || coverage >= 0.75
+        || (protectedWord && candidate.pass !== 'verified' && invadesWord(existing, candidate));
     })) continue;
-    const { score, wholeEvidence, locked: _locked, ...word } = candidate;
-    kept.push(word);
+    kept.push(candidate);
   }
-  return rebuildLines(kept);
+  return rebuildLines(kept.map(({ score, wholeEvidence, locked: _locked, ...word }) => word));
 }
 module.exports = { mergeOcrWords, rebuildLines, overlap };

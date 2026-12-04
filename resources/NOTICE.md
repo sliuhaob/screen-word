@@ -1,8 +1,10 @@
 # 词库
 
-内置数据来自 [ECDICT Revised](https://github.com/sliuhaob/ecdict-revised)，含 758,497 条词条、57,647 条词形映射和 17,436 个动词词形记录。
+内置数据来自 [ECDICT Revised v0.2.0](https://github.com/sliuhaob/ecdict-revised/releases/tag/v0.2.0)，含 758,497 条词条、57,647 条词形映射和 17,436 个动词词形记录。
 
-词库 SHA-256：`eb14ac57a49824cca96764f98a565cd8b6b63c2d4b1f5ebbe73b822467f72a21`。
+本次分义修订包含 76 个顺序批次及后续勘误，相对上一版更新了 45,158 个词头的中文释义。逐词修订记录与参照来源见上述版本的词库项目。
+
+词库 SHA-256：`60d4fef76afd9f6c66ef0b9e015aed702e827d1b0c7eab3d87e672236f5b52d1`。
 
 - **ECDICT / Linwei**：[skywind3000/ECDICT](https://github.com/skywind3000/ECDICT)，MIT，见 `ECDICT-LICENSE.txt`。
 - **ECDICT Revised contributors**：中文释义修订、补充及词形说明，CC BY-SA 4.0，见 `ECDICT-CORRECTIONS-LICENSE.txt`。

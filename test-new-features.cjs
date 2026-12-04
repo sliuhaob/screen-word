@@ -65,6 +65,8 @@ test('prefix suggestions are bounded, case insensitive and use the index', () =>
 });
 test('manual searches share all meanings, aliases and corrected content with screen lookup', () => {
   for(const word of ['acrophobic','alacritously','found','tipped off']) assert.deepEqual(db.lookup(word,{manual:true}),db.lookup(word));
-  assert.match(db.lookup('tipped off',{manual:true}).translations.join(' '),/通知|泄露/);
+  const meanings = db.lookup('tipped off', {manual:true}).translations;
+  assert.ok(meanings.some(line => /报信|通报/.test(line)));
+  assert.ok(meanings.some(line => /跳球/.test(line)));
   assert.equal(db.lookup("' OR 1=1 --",{manual:true}).found,false);
 });

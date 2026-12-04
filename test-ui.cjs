@@ -91,6 +91,16 @@ async function main() {
   check(Math.abs(mainWindow.getContentBounds().height-compactHeight)<=2,'clear search collapses window');
   await mainRun("document.getElementById('searchForm').requestSubmit()");await sleep(100);
   check(await mainRun('resultBox.hidden'),'empty search leaves no placeholder');
+  for (const [word, excerpts] of [['XP', ['经验值', '极限编程']], ['walkthrough', ['攻略', '逐步演示', '实地走查']]]) {
+    await mainRun(`searchInput.value=${JSON.stringify(word)};document.getElementById('searchForm').requestSubmit()`);
+    const matches = async () => {
+      const senses = await mainRun("Array.from(resultBox.querySelectorAll('li'), item => item.innerText)");
+      const lines = excerpts.map(excerpt => senses.findIndex(sense => sense.includes(excerpt)));
+      return !lines.includes(-1) && new Set(lines).size === excerpts.length;
+    };
+    await eventually(matches);
+    check(await matches(), `bundled dictionary displays revised senses for ${word}`);
+  }
   await mainRun("searchInput.value='tipped off';document.getElementById('searchForm').requestSubmit()");await sleep(120);
   check(await mainRun("resultBox.querySelector('h3').textContent==='tip off'"),'manual phrase inflection');
   for(const [form,lemma] of [['asked','ask'],['atoned','atone'],['atoning','atone'],['actioned','action']]) {
@@ -156,7 +166,7 @@ async function main() {
   check(previewPixels[(Math.floor(previewSize.height / 2) * previewSize.width + Math.floor(previewSize.width / 2)) * 4 + 3] === 0, 'rendered empty area has zero alpha');
   await run("document.querySelector('.phrase-box').click()"); await sleep(160);
   check(await run("lookupWord.value === 'tip off' && !card.hidden"), 'phrase opens inline');
-  check(await run("body.innerText.includes('通知') || body.innerText.includes('泄露')"), 'real phrase definitions');
+  check(await run("/报信|通报/.test(body.innerText) && body.innerText.includes('跳球')"), 'real phrase definitions');
   check(await run("formNote.innerText.includes('tipped off')"), 'inflection note');
   check(await run("document.getElementById('cancelButton').innerText.includes('Ctrl+Alt+D')"),'overlay shows current binding');
   check(await run("Boolean(body.querySelector('.entry-choices button[data-headword=\"tipped off\"]'))"),'inflected phrase keeps original surface option');
