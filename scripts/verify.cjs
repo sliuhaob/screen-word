@@ -5,6 +5,7 @@ const version=require(path.join(root,'package.json')).version;
 const resources=path.join(root,process.env.SCREEN_WORD_TEST_PAYLOAD || (process.argv.includes('--portable')?'.qa/portable-check':'dist/win-unpacked'),'resources');
 const archive=path.join(resources,'app.asar');
 const hash=buffer=>createHash('sha256').update(buffer).digest('hex');
+assert.equal(hash(fs.readFileSync(path.join(resources,'native/CaptionOcr.exe'))),hash(fs.readFileSync(path.join(root,'native/CaptionOcr.exe'))));
 function files(dir){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(path.join(dir,e.name)):[path.join(dir,e.name)]);}
 let sourceFiles=0;
 for(const file of files(path.join(root,'src'))){const relative=path.relative(path.join(root,'src'),file).replaceAll('\\','/');assert.equal(hash(asar.extractFile(archive,relative)),hash(fs.readFileSync(file)),relative);sourceFiles++;}
@@ -21,7 +22,7 @@ function checkRuntimePackage(name) {
 }
 checkRuntimePackage('tesseract.js');
 assert.ok(asar.listPackage(archive).some(file => file.replaceAll('\\', '/').startsWith('/node_modules/tesseract.js-core/') && file.endsWith('.wasm')));
-assert.equal(hash(fs.readFileSync(path.join(resources,'dictionary/ecdict.sqlite'))),'60d4fef76afd9f6c66ef0b9e015aed702e827d1b0c7eab3d87e672236f5b52d1');
+assert.equal(hash(fs.readFileSync(path.join(resources,'dictionary/ecdict.sqlite'))),'dcc30ecc3c4b40762f215401aaa9db2fc565e9722935f2a921f423c991ee2003');
 assert.equal(hash(fs.readFileSync(path.join(resources,'dictionary/verb-inflections.json'))),'5bc7679318280f0794568cfa1ad9f51dbd8fcdf280a1bb06dc093120fd1520ea');
 for(const file of ['APPLICATION-LICENSE.txt','THIRD_PARTY_NOTICES.md','dictionary/ECDICT-LICENSE.txt','dictionary/ECDICT-CORRECTIONS-LICENSE.txt','dictionary/NOTICE.md'])assert.ok(fs.existsSync(path.join(resources,file)),file);
 const core=JSON.parse(fs.readFileSync(path.join(root,'.qa/core.json'))),ui=JSON.parse(fs.readFileSync(path.join(root,'ui-test-result.json'))),startup=JSON.parse(fs.readFileSync(path.join(root,'startup-test-result.json'))),ocr=JSON.parse(fs.readFileSync(path.join(root,'.qa/ocr.json')));

@@ -29,6 +29,7 @@ const config = {
     {from:path.join(root,'resources'),to:'dictionary',filter:['**/*']},
     {from:require.resolve('@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'),to:'ocr/eng.traineddata.gz'},
     {from:path.join(root,'native/MouseSideHotkey.exe'),to:'native/MouseSideHotkey.exe'},
+    {from:path.join(root,'native/CaptionOcr.exe'),to:'native/CaptionOcr.exe'},
     {from:path.join(root,'licenses'),to:'licenses'},
     {from:path.join(root,'LICENSE'),to:'APPLICATION-LICENSE.txt'},
     {from:path.join(root,'THIRD_PARTY_NOTICES.md'),to:'THIRD_PARTY_NOTICES.md'}

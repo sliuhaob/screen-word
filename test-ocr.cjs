@@ -6,6 +6,8 @@ const { ScreenOcrPipeline, scaleWords, lookupWords } = require('./src/electron/s
 const { cleanDetectedWord, compoundComponents, expandCompoundWords } = require('./src/electron/ocr-utils.cjs');
 const { extractWordsFromBlocks } = require('./src/electron/ocr-utils.cjs');
 const { planRecovery, acceptRecovery, MAX_RETRIES } = require('./src/electron/ocr-recovery.cjs');
+const { WindowsOcr, captionWords } = require('./src/electron/windows-ocr.cjs');
+const { frameFromCapture } = require('./src/electron/ocr-frame.cjs');
 const word = (text, x, overrides = {}) => ({ text, x, y: 10, width: 40, height: 20, confidence: 85, lineId: '0', tokenIndex: x / 50, ...overrides });
 test('merge supplements missing words and deduplicates geometry', () => {
   const merged = mergeOcrWords([word('public', 0), word('updated', 50)], [word('public', 1), word('new', 100), word('noisy', 0, { confidence: 70 })]);
@@ -459,4 +461,82 @@ test('display errors are reported only after workers settle and do not poison th
   pending.catch(()=>{done=true});
   await tick();raw.finish([word('hello',0)]);await tick();assert.equal(done,false);
   extra.finish([]);await assert.rejects(pending,/display failed/);assert.equal(pipeline.cache,null);
+});
+
+test('capture preserves colour and builds both contrast polarities without round-tripping PNG', () => {
+  const image = {
+    isEmpty: () => false,
+    getSize: () => ({ width: 2, height: 1 }),
+    toBitmap: () => Buffer.from([1, 2, 3, 255, 250, 245, 240, 255]),
+    toPNG: () => assert.fail('unexpected PNG encoding'),
+  };
+  const frame = frameFromCapture(image);
+  assert.deepEqual(frame.buffer, Buffer.concat([Buffer.from('P6\n2 1\n255\n'), Buffer.from([3, 2, 1, 240, 245, 250])]));
+  assert.deepEqual(frame.makePreview().pixels, Buffer.from([255, 0]));
+  assert.deepEqual(frame.makeSupplement().buffer, Buffer.concat([Buffer.from('P5\n2 1\n255\n'), Buffer.from([0, 255])]));
+  const transparent = { ...image, toBitmap: () => Buffer.alloc(8), toPNG: () => Buffer.from('transparent') };
+  assert.equal(frameFromCapture(transparent).buffer.toString(), 'transparent');
+});
+
+test('Windows word coordinates map back to the capture, with apostrophes and rejected-token gaps', () => {
+  const line = ['I’m', '01', 'top—notch!', 'now'].map((text, i) => word(text, i * 50));
+  const result = captionWords([line], 2, 3);
+  assert.deepEqual(result.map(w => w.text), ["i'm", 'top-notch', 'now']);
+  assert.deepEqual(result.map(w => w.tokenIndex), [0, 2, 3]);
+  assert.equal(result[1].x, 200);
+  assert.equal(result[1].height, 60);
+  assert.equal(result[1].breakAfter, true);
+});
+
+test('Windows preview is clickable before detail passes and a late noise box cannot split a phrase', async () => {
+  const shown = 'as good as dead'.split(' ').map((text, i) => word(text, i * 50, { confidence: 0 }));
+  const preview = { recognize: async () => [...shown, word('unlisted', 240)] };
+  const raw = deferredLane(), extra = deferredLane();
+  const lookup = text => ({ found: ['as', 'good', 'dead', 'as good as dead', 'later'].includes(text), headword: text });
+  const pipeline = new ScreenOcrPipeline(raw.lane, extra.lane, { lookup, preview });
+  const frame = { ...capture(), makePreview: () => ({}) };
+  const stages = [];
+  const pending = pipeline.recognize(frame, { onPartial: p => stages.push(p) });
+  await tick();
+  assert.equal(stages[0].stage, 'preview');
+  assert.deepEqual(stages[0].words, shown);
+  assert.ok(lookupWords(stages[0].words, lookup).some(w => w.isPhrase && w.text === 'as good as dead'));
+  raw.finish([word('a', 77, { width: 47, height: 40, y: 1 })]);
+  extra.finish([word('later', 250)]);
+  const final = await pending;
+  assert.equal(stages.length, 1);
+  assert.deepEqual(final.words.map(w => w.text), ['as', 'good', 'as', 'dead', 'later']);
+  assert.ok(lookupWords(final.words, lookup).some(w => w.isPhrase && w.text === 'as good as dead'));
+  assert.equal((await pipeline.recognize(frame, { onPartial: () => assert.fail('cached') })).cached, true);
+});
+
+test('missing Windows helper falls back to both local workers without exposing a partial error', async () => {
+  const preview = new WindowsOcr({ packaged: false, appPath: require('node:path').join(__dirname, 'missing-helper') });
+  const lane = (text, x) => ({ recognize: async () => ({ words: [word(text, x)] }) });
+  const pipeline = new ScreenOcrPipeline(lane('left', 0), lane('right', 55), { preview });
+  const frame = { ...capture(), makePreview: () => assert.fail('missing helper') };
+  const result = await pipeline.recognize(frame);
+  assert.deepEqual(result.words.map(w => w.text), ['left', 'right']);
+  assert.equal(result.degraded, false);
+  assert.equal(preview.child, null);
+  preview.close();
+});
+
+test('cancel a previous page even if its worker will never reply, then recognize a new page', async () => {
+  let created = 0, ended = 0;
+  const recognizer = recognizerWith(async () => {
+    const id = ++created;
+    return {
+      setParameters: async () => {},
+      recognize: () => id === 1 ? new Promise(() => {}) : Promise.resolve({ data: { text: 'new', blocks: [] } }),
+      terminate: async () => { ended++; },
+    };
+  });
+  const first = recognizer.recognize(Buffer.from('old'));
+  await tick();
+  recognizer.cancel();
+  await assert.rejects(first, /取消/);
+  assert.equal((await recognizer.recognize(Buffer.from('new'))).text, 'new');
+  await recognizer.terminate();
+  assert.equal(ended, 2);
 });

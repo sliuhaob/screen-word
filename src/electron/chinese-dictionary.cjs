@@ -36,6 +36,11 @@ function splitTranslations(value) {
 const isVerbLine = (line) => /^(?:\[[^\]]+\]\s*)*(?:v|vt|vi)\./i.test(line);
 function isVerbEntry(row) { return splitTranslations(row?.translation).some(isVerbLine); }
 
+const FORM_LABELS = { plural: '名词单数', adverb: '形容词原形', ing: '动词原形', third: '动词原形' };
+const FORM_NAMES = { plural: '复数', adverb: '对应的副词', ing: '现在分词', third: '第三人称单数' };
+const isNounLine = (line) => /^(?:\[[^\]]+\]\s*)*n\./i.test(line);
+const isAdjectiveLine = (line) => /^(?:\[[^\]]+\]\s*)*(?:adj|a)\./i.test(line);
+
 class ChineseDictionary {
   constructor({ packaged, resourcesPath, appPath, dictionaryPath }) {
     this.databasePath = dictionaryPath || (packaged
@@ -53,6 +58,10 @@ class ChineseDictionary {
     if (this.database) return;
     this.database = new DatabaseSync(this.databasePath, { readOnly: true });
     this.database.exec('PRAGMA query_only = ON');
+    // The v0.2 database can still be opened without the optional typed index.
+    this.formsStatement = this.database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='word_forms'").get()
+      ? this.database.prepare('SELECT lemma, kind FROM word_forms WHERE form=? COLLATE NOCASE')
+      : null;
     if (fs.existsSync(this.inflectionsPath)) this.inflections = JSON.parse(fs.readFileSync(this.inflectionsPath, 'utf8')).forms || {};
     this.directStatement = this.database.prepare(`
       SELECT word, phonetic, translation
@@ -67,6 +76,48 @@ class ChineseDictionary {
       WHERE aliases.alias = ? COLLATE NOCASE
       LIMIT 1
     `);
+  }
+
+  lookupForms(word, links) {
+    const exact = this.directStatement.get(word);
+    const groups = new Map();
+    for (const { lemma, kind } of links) {
+      if (!groups.has(lemma)) groups.set(lemma, new Set());
+      groups.get(lemma).add(kind);
+    }
+    const entries = [];
+    const notes = [], inherited = new Set();
+    for (const [lemma, kinds] of groups) {
+      const row = this.directStatement.get(lemma);
+      if (!row) continue;
+      const translations = splitTranslations(row.translation);
+      const matches = (line) => (kinds.has('plural') && isNounLine(line))
+        || (kinds.has('adverb') && isAdjectiveLine(line))
+        || ((kinds.has('ing') || kinds.has('third')) && isVerbLine(line));
+      // Surface and lemma can have different senses. Only a spelling with
+      // no entry of its own borrows glosses from the corresponding POS.
+      const matching = translations.filter(matches);
+      if (!exact) {
+        for (const s of matching.length ? matching : translations) inherited.add(s);
+        notes.push(lemma + ' 的' + [...kinds].map((kind) => FORM_NAMES[kind]).join('、'));
+      }
+      const formLabel = [...new Set([...kinds].map((kind) => FORM_LABELS[kind]))].join(' / ');
+      entries.push({ headword: lemma, isInflection: true, formLabel, phonetic: normalizePhonetic(row.phonetic),
+        translations: [...matching, ...translations.filter((line) => !matches(line))] });
+    }
+    if (!entries.length) return null;
+    const original = exact
+      ? { headword: word, isInflection: false, phonetic: normalizePhonetic(exact.phonetic), translations: splitTranslations(exact.translation) }
+      : { headword: word, isInflection: false, isVirtual: true, phonetic: '', translations: [...inherited], formNote: notes.join(' · ') };
+    if (word === 'hardly') original.formNote = 'hardly 常表示“几乎不”，与副词 hard 的意思不同。';
+    // Noun phrases must keep the spelling captured by OCR. A verb lemma
+    // still resolves phrasal verbs, while a lexical homograph opens first.
+    const useOriginal = exact && links.some(({ kind }) => kind === 'adverb' || kind === 'plural');
+    const primary = useOriginal ? original : entries[0];
+    const ambiguous = Boolean(exact && (useOriginal || original.translations.some(
+      (line) => /[\u3400-\u9fff]/.test(line) && !/过去式|过去分词|现在分词|第三人称单数/.test(line))));
+    return { found: true, word, headword: primary.headword, isInflection: primary.isInflection, phonetic: primary.phonetic,
+      translations: primary.translations, entries: [original, ...entries], ambiguous };
   }
 
   resolveEntry(word) {
@@ -104,6 +155,11 @@ class ChineseDictionary {
     if (this.lookupCache.has(word)) return this.lookupCache.get(word);
     try {
       this.open();
+      const forms = this.formsStatement?.all(word);
+      if (forms?.length) {
+        const result = this.lookupForms(word, forms);
+        if (result) return this.cacheResult(word, result);
+      }
       const { row, isInflection } = this.resolveEntry(word);
       const translations = splitTranslations(row?.translation);
       if (!row || translations.length === 0) return this.cacheResult(word, { found: false, word });
@@ -171,6 +227,7 @@ class ChineseDictionary {
   close() {
     if (!this.database) return;
     this.directStatement = null;
+    this.formsStatement = null;
     this.aliasStatement = null;
     this.lookupCache.clear();
     this.inflections = {};

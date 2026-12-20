@@ -1,11 +1,13 @@
-# 词库
+# 离线词库 v0.3.0
 
-内置数据来自 [ECDICT Revised v0.2.0](https://github.com/sliuhaob/ecdict-revised/releases/tag/v0.2.0)，含 758,497 条词条、57,647 条词形映射和 17,436 个动词词形记录。
+由 [ECDICT Revised v0.2.0](https://github.com/sliuhaob/ecdict-revised/releases/tag/v0.2.0) 在本地继续修订。保留前 76 批分义修订，全库筛查 758,497 条，修订 18,907 个已有词头，新增 60,506 条名词词组复数。
 
-本次分义修订包含 76 个顺序批次及后续勘误，相对上一版更新了 45,158 个词头的中文释义。逐词修订记录与参照来源见上述版本的词库项目。
+本版共 819,022 个词条，64,828 条别名，125,767 条带类型的词形对应关系。沿用原有 17,436 个动词词形记录。按词性、词形标注和语义线索筛查，重点词条另行校订。自动生成的对应关系及分义仍可能有遗漏或误判。
 
-词库 SHA-256：`60d4fef76afd9f6c66ef0b9e015aed702e827d1b0c7eab3d87e672236f5b52d1`。
+SQLite SHA-256  dcc30ecc3c4b40762f215401aaa9db2fc565e9722935f2a921f423c991ee2003
 
+- **Francis Bond 和 Shan Wang**，[Chinese Open WordNet](https://bond-lab.github.io/cow/)，2013–2014。用于辅助辨认同义词，见 COW-LICENSE.txt。
+- **LemmInflect**，[词形数据](https://github.com/bjascob/LemmInflect)，0.2.4。仅在本地构建时参考词形表，见 LEMMINFLECT-LICENSE.txt。
 - **ECDICT / Linwei**：[skywind3000/ECDICT](https://github.com/skywind3000/ECDICT)，MIT，见 `ECDICT-LICENSE.txt`。
 - **ECDICT Revised contributors**：中文释义修订、补充及词形说明，CC BY-SA 4.0，见 `ECDICT-CORRECTIONS-LICENSE.txt`。
 - **Open English WordNet contributors**：[English WordNet](https://github.com/globalwordnet/english-wordnet)，CC BY 4.0，用于部分词义参照。

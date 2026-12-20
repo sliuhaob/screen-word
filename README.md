@@ -2,15 +2,20 @@
 
 Windows 离线屏幕取词与英汉查词工具。
 
-v1.0.3 内置 [ECDICT Revised v0.2.0](https://github.com/sliuhaob/ecdict-revised/releases/tag/v0.2.0)，更新了 45,158 个词头的中文释义。例如，`walkthrough` 可按语境查到游戏攻略、实地走查或逐步演示。此版同时收录了此前本地 v1.0.2 的词框修复，避免 `as good as dead` 等词组被后续识别中的错位杂词打断。
+[下载屏幕取词 v1.2.0 · Windows x64](https://github.com/sliuhaob/screen-word/releases/download/v1.2.0/screen-word-v1.2.0-windows-x64.zip) · [版本说明和校验值](https://github.com/sliuhaob/screen-word/releases/tag/v1.2.0)
 
-按下取词键，程序识别当前屏幕，并在单词旁显示可点击的词框和中文释义。可靠词框分批出现，适合阅读英文游戏字幕、网页和文档。
+按下取词键，程序识别当前屏幕，并在英文单词旁显示可点击的词框。可用于游戏字幕、网页和文档，也可在主界面直接输入单词或词组。
+
+## 本版更新
+
+- 内置 [ECDICT Revised v0.3.0](https://github.com/sliuhaob/ecdict-revised/releases/tag/v0.3.0)，共 819,022 个词头。`smash` 的撞击声、猛击、扣球、破产等释义分行显示。
+- 新增 60,506 个名词词组复数。`balloon flowers` 可整组查到“桔梗”，也可以切换到 `balloon flower`。
+- 搜索或点取 `happily`、`running`，可切换到 `happy`、`run`。`leaves` 可选名词 `leaf` 或动词 `leave`。原词形的独立释义仍可查看。
+- 优先通过 Windows 英文 OCR 显示首批可点击的词框，内置模型继续补识别，保留已打开的释义和 `as good as dead` 等词组。未安装系统英文 OCR 时自动使用内置模型。
 
 ## 下载
 
-[下载 v1.0.3 Windows x64 版](https://github.com/sliuhaob/screen-word/releases/tag/v1.0.3)
-
-下载 `screen-word-v1.0.3-windows-x64.zip`，解压后运行其中的 `screen-word-v1.0.3-windows-x64.exe`。词库和识别模型已内置。
+解压 `screen-word-v1.2.0-windows-x64.zip`，退出正在运行的旧版，双击 `screen-word-v1.2.0-windows-x64.exe`。词库和识别模型已内置。
 
 ## 使用
 
@@ -18,14 +23,16 @@ v1.0.3 内置 [ECDICT Revised v0.2.0](https://github.com/sliuhaob/ecdict-revised
 2. 按取词键，点击单词或词组查看中文释义。
 3. 按 Esc 或再次按取词键退出浮层。
 
-默认取词键是鼠标后退侧键，可改为其他鼠标键或键盘快捷键。主界面支持直接搜索查词；释义窗口支持修改识别文字、切换原词形和动词原形。
+默认取词键是鼠标后退侧键，可改为其他鼠标键或键盘快捷键。主界面支持直接搜索查词。释义窗口支持修改识别文字，以及切换原词形、形容词原形、名词单数和动词原形。
+
+如果鼠标侧键只在某个游戏里失效，请检查游戏、启动器和屏幕取词是否以相同权限运行。建议优先用普通权限启动它们。
 
 OBS 录制浮层时使用“显示器采集”。将它放在来源列表上方，或隐藏覆盖它的游戏、窗口采集来源。
 
 ## 功能
 
 - 透明词框与中文释义，分批补充识别结果。
-- 支持词组、动词时态还原及原词形切换。
+- 支持名词单复数、动词原形、副词对应形容词的切换。
 - 内置 ECDICT Revised 词库，支持多义项和输入提示。
 - 本地识别与查词，启动时默认暂停取词。
 
@@ -33,7 +40,7 @@ OBS 录制浮层时使用“显示器采集”。将它放在来源列表上方�
 
 ## 开发
 
-Windows 10/11 x64，Node.js 24 或以上：
+Windows 10/11 x64，Node.js 24 或以上。
 
 ```powershell
 npm ci
@@ -47,7 +54,7 @@ npm run test:app
 npm run verify
 ```
 
-构建输出位于 `dist/`。`node scripts/build.cjs --dir` 仅生成解包目录。鼠标键辅助程序由系统的 C# 编译器自动构建。
+构建输出位于 `dist/`。`node scripts/build.cjs --dir` 仅生成解包目录。鼠标键和快速识别辅助程序由系统的 C# 编译器自动构建，后者引用 Windows 自带的 WinMetadata。
 
 ## 来源与许可
 

@@ -73,9 +73,10 @@ function supportedWhole(whole, candidates, isKnownWord) {
 // screen. Confidence from two differently processed images is not comparable,
 // so later evidence may only add words around them; a verified crop re-read is
 // the one thing allowed to replace a locked word.
-function mergeOcrWords(primary, supplement, { isKnownWord, verifiedWords = [], lockedWords = [] } = {}) {
+function mergeOcrWords(primary, supplement, { isKnownWord, verifiedWords = [], lockedWords = [], previewWords = [] } = {}) {
   const locked = new Set(lockedWords);
   const candidates = [
+    ...previewWords.filter(validWord).map(w => ({ ...w, pass: 'preview', score: 0, locked: true })),
     ...(primary || []).filter(validWord).map(w => ({ ...w, pass: 'original', score: w.confidence, locked: locked.has(w) })),
     ...(supplement || []).filter(w => validWord(w) && w.confidence >= (w.height >= 28 ? 35 : 60))
       .map(w => ({ ...w, pass: 'enhanced', score: w.confidence, locked: locked.has(w) })),
@@ -85,13 +86,15 @@ function mergeOcrWords(primary, supplement, { isKnownWord, verifiedWords = [], l
   // Locked words keep exactly the ordering they had when first shown.
   for (const word of candidates) word.wholeEvidence = !word.locked && supportedWhole(word, candidates, isKnownWord);
   candidates.sort((a, b) => Number(b.pass === 'verified') - Number(a.pass === 'verified')
+    || Number(b.pass === 'preview') - Number(a.pass === 'preview')
     || Number(b.locked) - Number(a.locked)
     || Number(b.wholeEvidence) - Number(a.wholeEvidence) || b.score - a.score || b.width * b.height - a.width * a.height);
   const kept = [];
   for (const candidate of candidates) {
     if (kept.some(existing => {
       const { iou, coverage } = overlap(existing, candidate);
-      const protectedWord = existing.pass === 'verified' || (existing.locked && !candidate.locked);
+      const protectedWord = existing.pass === 'verified' || (existing.locked && !candidate.locked)
+        || (existing.pass === 'preview' && candidate.pass !== 'preview');
       return iou >= 0.35 || coverage >= 0.75
         || (protectedWord && candidate.pass !== 'verified' && invadesWord(existing, candidate));
     })) continue;

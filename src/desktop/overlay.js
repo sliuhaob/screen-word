@@ -102,7 +102,7 @@ function renderDefinition(result) {
       const b = document.createElement('button');
       b.type = 'button';
       b.dataset.headword = entry.headword;
-      b.textContent = `${entry.isInflection ? '动词原形' : '原词形'} ${entry.headword}`;
+      b.textContent = `${entry.formLabel || (entry.isInflection ? '动词原形' : '原词形')} ${entry.headword}`;
       b.addEventListener('click', () => choose(entry, true));
       choices.append(b);
     }

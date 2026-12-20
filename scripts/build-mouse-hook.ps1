@@ -13,3 +13,4 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $outputPath)) {
   throw 'Mouse side-button helper compilation failed.'
 }
 Write-Output "Mouse side-button helper built: $outputPath"
+& (Join-Path $projectRoot 'native\build-caption.ps1')

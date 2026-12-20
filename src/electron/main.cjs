@@ -203,10 +203,14 @@ function prepareCaptureServices() {
   // OCR imports, workers and the hidden renderer are opt-in, not startup work.
   if (!ocrPipeline) {
     const { OfflineRecognizer } = require('./ocr.cjs');
+    const { WindowsOcr } = require('./windows-ocr.cjs');
     const { ScreenOcrPipeline } = require('./screen-ocr.cjs');
     const options = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() };
     recognizer = new OfflineRecognizer(options);
-    ocrPipeline = new ScreenOcrPipeline(recognizer, new OfflineRecognizer(options), { lookup: term => chineseDictionary.lookup(term) });
+    ocrPipeline = new ScreenOcrPipeline(recognizer, new OfflineRecognizer(options), {
+      lookup: term => chineseDictionary.lookup(term),
+      preview: new WindowsOcr(options),
+    });
   }
   if (!overlayWindow || overlayWindow.isDestroyed()) createOverlayWindow();
 }
@@ -316,7 +320,7 @@ async function captureDisplay(display, { shouldStop = () => false } = {}) {
   }
 
   return {
-    ...frameFromCapture(source.thumbnail, nativeImage),
+    ...frameFromCapture(source.thumbnail),
     displayId: String(display.id),
     bounds: { ...display.bounds },
   };
@@ -397,6 +401,7 @@ async function startMonitoring({ minimize = true } = {}) {
 
 function stopMonitoring() {
   ocrPipeline?.clear();
+  ocrPipeline?.preview?.close();
   scanGeneration += 1;
   runtime.monitoring = false;
   runtime.scanning = false;
@@ -504,6 +509,7 @@ function beginPicking({ frameProvider } = {}) {
 
 function cancelPicking() {
   scanGeneration += 1;
+  ocrPipeline?.cancel();
   runtime.scanning = false;
   runtime.latestCapture = null;
   runtime.picking = false;

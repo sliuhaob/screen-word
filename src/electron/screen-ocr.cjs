@@ -16,27 +16,54 @@ function scaleWords(words, scaleX = 1, scaleY = 1) {
   }));
 }
 class ScreenOcrPipeline {
-  constructor(recognizer, supplementRecognizer, { lookup } = {}) {
+  constructor(recognizer, supplementRecognizer, { lookup, preview } = {}) {
     if (!supplementRecognizer || recognizer === supplementRecognizer) throw new Error('OCR requires two independent workers');
     this.recognizer = recognizer;
     this.supplementRecognizer = supplementRecognizer;
+    this.preview = preview;
     this.cache = null;
     this.mergeOptions = lookup ? { isKnownWord: word => Boolean(lookup(word)?.found) } : {};
   }
   async prewarm() {
+    // The Windows language pack is optional. Its start-up must never gate
+    // enabling the hotkey or the bundled recognition workers.
+    if (this.preview) void this.preview.prewarm().catch(() => this.preview.stop());
     const results = await Promise.allSettled([this.recognizer.getWorker(), this.supplementRecognizer.getWorker()]);
     const failed = results.find(r => r.status === 'rejected');
     if (failed) throw failed.reason;
   }
   async terminate() {
+    this.preview?.close();
     await Promise.allSettled([this.recognizer.terminate(), this.supplementRecognizer.terminate()]);
   }
   clear() { this.cache = null; }
+  cancel() {
+    this.recognizer.cancel?.();
+    this.supplementRecognizer.cancel?.();
+    if (this.preview?.pending) this.preview.close();
+  }
+  async readPreview(capture) {
+    if (!this.preview || !capture.makePreview) return [];
+    try {
+      const words = await this.preview.recognize(capture);
+      const known = this.mergeOptions.isKnownWord;
+      return known ? words.filter(word => known(word.text)) : words;
+    } catch {
+      this.preview.stop();
+      return [];
+    }
+  }
   async recognize(capture, { shouldStop = () => false, onPartial } = {}) {
     if (shouldStop()) return { stopped: true };
     const key = createHash('sha256').update(`${capture.width}:${capture.height}:`)
       .update(capture.buffer).digest('hex');
     if (this.cache?.key === key) return { ...this.cache.result, cached: true };
+    const previewWords = this.preview && capture.makePreview ? await this.readPreview(capture) : [];
+    if (shouldStop()) return { stopped: true };
+    if (previewWords.length && onPartial) {
+      await onPartial({ words: previewWords, stage: 'preview', mode: 'bright-text', complete: false, cached: false });
+      if (shouldStop()) return { stopped: true };
+    }
     const enhanced = capture.makeSupplement();
     let settledLanes = 0, publicationError = null, lockedWords = [];
     let publication = Promise.resolve();
@@ -58,8 +85,12 @@ class ScreenOcrPipeline {
         // Lock these whether or not they get painted, so the final result does
         // not depend on whether a display callback was attached.
         lockedWords = reliable;
-        publish(() => mergeOcrWords(original ? reliable : [], original ? [] : reliable, this.mergeOptions),
-          'first-pass', () => settledLanes < 2);
+        // One partial detail pass may have fewer words than the preview.
+        // Keep the preview visible until both passes can be reconciled.
+        if (!previewWords.length) {
+          publish(() => mergeOcrWords(original ? reliable : [], original ? [] : reliable, this.mergeOptions),
+            'first-pass', () => settledLanes < 2);
+        }
       }
       return result;
     }, error => { settledLanes++; throw error; });
@@ -74,17 +105,18 @@ class ScreenOcrPipeline {
     ];
     const [original, supplement] = await Promise.allSettled(jobs);
     if (shouldStop()) { await publication; return { stopped: true }; }
-    if (original.status === 'rejected' && supplement.status === 'rejected') throw original.reason;
+    if (!previewWords.length && original.status === 'rejected' && supplement.status === 'rejected') throw original.reason;
     let degraded = original.status === 'rejected' || supplement.status === 'rejected';
     const raw = original.status === 'fulfilled' ? original.value : { words: [], candidates: [] };
     const extra = supplement.status === 'fulfilled' ? supplement.value : { words: [], candidates: [] };
-    const mergeOptions = { ...this.mergeOptions, lockedWords };
+    const mergeOptions = { ...this.mergeOptions, lockedWords, previewWords };
     let words = mergeOcrWords(raw.words, extra.words, mergeOptions);
     const planned = !degraded && capture.makeCrop
       ? planRecovery(raw.candidates, extra.candidates, words, this.mergeOptions.isKnownWord) : [];
     if (planned.length) {
       const merged = words;
-      const isLocked = w => lockedWords.some(l => l.text === w.text
+      const displayed = [...previewWords, ...lockedWords];
+      const isLocked = w => displayed.some(l => l.text === w.text
         && l.x === w.x && l.y === w.y && l.width === w.width && l.height === w.height);
       // Hold suspect fragments while their complete word is being re-read, but
       // never take back a word the first pass may already have shown.

@@ -103,6 +103,19 @@ async function main() {
   }
   await mainRun("searchInput.value='tipped off';document.getElementById('searchForm').requestSubmit()");await sleep(120);
   check(await mainRun("resultBox.querySelector('h3').textContent==='tip off'"),'manual phrase inflection');
+  for (const [term,base,label] of [['happily','happy','形容词原形'],['running','run','动词原形'],['balloon flowers','balloon flower','名词单数'],['leaves','leaf','名词单数'],['leaves','leave','动词原形']]) {
+    await mainRun("searchInput.value="+JSON.stringify(term)+";document.getElementById('searchForm').requestSubmit()");
+    await sleep(170);
+    const selector=".choices button[data-word=\""+base+"\"]";
+    check(await mainRun("resultBox.querySelector("+JSON.stringify(selector)+")?.textContent.includes("+JSON.stringify(label)+")"),'typed label '+term+' -> '+base);
+    if(term==='balloon flowers')check(await mainRun("resultBox.innerText.includes('桔梗') && resultBox.querySelector('h3').textContent==='balloon flowers'"),'plural phrase stays visible');
+    await mainRun("resultBox.querySelector("+JSON.stringify(selector)+").click()");
+    check(await mainRun("resultBox.querySelector('h3').textContent==="+JSON.stringify(base)),'show selected lemma '+base);
+  }
+  await mainRun("searchInput.value='smash';document.getElementById('searchForm').requestSubmit()");await sleep(170);
+  check(await mainRun("resultBox.querySelectorAll('.meanings li').length===25 && resultBox.innerText.includes('哗啦声')"),'smash meanings displayed individually');
+  await sleep(180);
+  fs.writeFileSync(path.join(__dirname,'.qa/smash.png'),(await mainWindow.webContents.capturePage()).toPNG());
   for(const [form,lemma] of [['asked','ask'],['atoned','atone'],['atoning','atone'],['actioned','action']]) {
     await mainRun(`searchInput.value=${JSON.stringify(form)};document.getElementById('searchForm').requestSubmit()`);await sleep(100);
     check(await mainRun(`Boolean(resultBox.querySelector('.choices button[data-word="${form}"]') && resultBox.querySelector('.choices button[data-word="${lemma}"]'))`),`manual switches ${form}`);

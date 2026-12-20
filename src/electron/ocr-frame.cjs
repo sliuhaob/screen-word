@@ -1,22 +1,24 @@
 'use strict';
 const fs = require('node:fs/promises');
-const { createSupplementaryPng } = require('./image-preprocess.cjs');
+const { originalPixels, previewPixels, supplementaryPixels } = require('./image-preprocess.cjs');
 const MAX_WIDTH = 2560, MAX_HEIGHT = 1600, MAX_FILE_BYTES = 64 * 1024 * 1024;
 
-// Both entry points cross this encoded-image boundary. There is no screen-only
-// resize, colour conversion or OCR parameter path.
 function prepareImageFrame(bytes, nativeImage) {
   if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > MAX_FILE_BYTES) throw Error('图片为空或超过 64 MB');
-  const decoded = nativeImage.createFromBuffer(bytes);
+  return frameFromCapture(nativeImage.createFromBuffer(bytes));
+}
+
+// Both passes and all local retries use the same frozen NativeImage.
+function frameFromCapture(decoded) {
   if (decoded.isEmpty()) throw Error('无法读取这张图片，请选择 PNG、JPG、WebP 或 BMP');
   const original = decoded.getSize();
   if (original.width * original.height > 40000000) throw Error('图片超过 4000 万像素，请先裁剪或缩小');
   const scale = Math.min(1, MAX_WIDTH / original.width, MAX_HEIGHT / original.height);
   const image = scale < 1 ? decoded.resize({ width: Math.round(original.width * scale), height: Math.round(original.height * scale), quality: 'best' }) : decoded;
   const { width, height } = image.getSize();
-  const buffer = image.toPNG();
-  return { buffer, width, height, originalWidth: original.width, originalHeight: original.height,
-    makeSupplement: () => createSupplementaryPng(image, nativeImage),
+  return { buffer: originalPixels(image), width, height, originalWidth: original.width, originalHeight: original.height,
+    makePreview: () => previewPixels(image),
+    makeSupplement: () => supplementaryPixels(image),
     makeCrop: word => {
       const box = word.textBox || word;
       const padding = word.textBox ? Math.max(3, Math.min(8, Math.round(box.height * .06)))
@@ -28,9 +30,6 @@ function prepareImageFrame(bytes, nativeImage) {
       const rect = { x, y, width: right - x, height: bottom - y };
       return { ...rect, buffer: image.crop(rect).toPNG() };
     } };
-}
-function frameFromCapture(image, nativeImage) {
-  return prepareImageFrame(image.toPNG(), nativeImage);
 }
 async function frameFromFile(file, nativeImage) {
   const stat = await fs.stat(file);

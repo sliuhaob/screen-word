@@ -121,7 +121,7 @@ function showDefinition(result) {
   }
   choices.hidden = entries.length < 2;
   if (entries.length > 1) for (const entry of entries) {
-    const b = document.createElement('button'); b.type = 'button'; b.dataset.word = entry.headword; b.textContent = `${entry.isInflection ? '动词原形' : '原词形'} ${entry.headword}`;
+    const b = document.createElement('button'); b.type = 'button'; b.dataset.word = entry.headword; b.textContent = `${entry.formLabel || (entry.isInflection ? '动词原形' : '原词形')} ${entry.headword}`;
     b.addEventListener('click', () => choose(entry)); choices.append(b);
   }
   choose(result.ambiguous ? entries[0] : entries.find((e) => e.headword === result.headword) || entries[0]);

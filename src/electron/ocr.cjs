@@ -11,6 +11,7 @@ class OfflineRecognizer {
     this.appPath = appPath;
     this.onProgress = onProgress;
     this.workerPromise = null;
+    this.cancelJob = null;
     this.terminated = false;
   }
 
@@ -22,7 +23,7 @@ class OfflineRecognizer {
   async getWorker() {
     if (this.terminated) throw new Error('OCR worker has been terminated');
     if (!this.workerPromise) {
-      this.workerPromise = createWorker('eng', 1, {
+      const initializing = createWorker('eng', 1, {
         langPath: this.getLanguagePath(),
         gzip: true,
         cacheMethod: 'none',
@@ -39,20 +40,31 @@ class OfflineRecognizer {
         }
         return worker;
       }).catch((error) => {
-        this.workerPromise = null;
+        if (this.workerPromise === initializing) this.workerPromise = null;
         throw error;
       });
+      this.workerPromise = initializing;
     }
     return this.workerPromise;
   }
 
   async recognize(imageBuffer, { pageSegMode = PSM.AUTO, minimumConfidence = 45 } = {}) {
-    const worker = await this.getWorker();
-    await worker.setParameters({
-      tessedit_pageseg_mode: pageSegMode,
-      preserve_interword_spaces: '1',
+    // Terminating a Tesseract worker does not settle its in-flight job.
+    // Release the controller as well, so the next page can start immediately.
+    const cancelled = new Promise((_, reject) => {
+      this.cancelJob = () => reject(Error('已取消本次识别'));
     });
-    const result = await worker.recognize(imageBuffer, {}, { text: true, blocks: true });
+    let result;
+    try {
+      const worker = await Promise.race([this.getWorker(), cancelled]);
+      await Promise.race([worker.setParameters({
+        tessedit_pageseg_mode: pageSegMode,
+        preserve_interword_spaces: '1',
+      }), cancelled]);
+      result = await Promise.race([worker.recognize(imageBuffer, {}, { text: true, blocks: true }), cancelled]);
+    } finally {
+      this.cancelJob = null;
+    }
     const candidates = extractWordsFromBlocks(result?.data?.blocks, 0);
     return {
       text: result?.data?.text || '',
@@ -70,8 +82,18 @@ class OfflineRecognizer {
     });
   }
 
+  cancel() {
+    if (!this.cancelJob) return;
+    this.cancelJob();
+    this.cancelJob = null;
+    const pending = this.workerPromise;
+    this.workerPromise = null;
+    void pending?.then(worker => worker.terminate()).catch(() => {});
+  }
+
   async terminate() {
     this.terminated = true;
+    this.cancel();
     if (!this.workerPromise) return;
     try {
       const worker = await this.workerPromise;
