@@ -2,20 +2,25 @@
 
 Windows 离线屏幕取词与英汉查词工具。
 
-[下载屏幕取词 v1.2.0 · Windows x64](https://github.com/sliuhaob/screen-word/releases/download/v1.2.0/screen-word-v1.2.0-windows-x64.zip) · [版本说明和校验值](https://github.com/sliuhaob/screen-word/releases/tag/v1.2.0)
+[下载屏幕取词 v1.2.3 · Windows x64](https://github.com/sliuhaob/screen-word/releases/download/v1.2.3/screen-word-v1.2.3-windows-x64.zip) · [版本说明和校验值](https://github.com/sliuhaob/screen-word/releases/tag/v1.2.3)
 
 按下取词键，程序识别当前屏幕，并在英文单词旁显示可点击的词框。可用于游戏字幕、网页和文档，也可在主界面直接输入单词或词组。
 
-## 本版更新
+## v1.2.3 更新
 
-- 内置 [ECDICT Revised v0.3.0](https://github.com/sliuhaob/ecdict-revised/releases/tag/v0.3.0)，共 819,022 个词头。`smash` 的撞击声、猛击、扣球、破产等释义分行显示。
-- 新增 60,506 个名词词组复数。`balloon flowers` 可整组查到“桔梗”，也可以切换到 `balloon flower`。
+- 内置 [ECDICT Revised v0.3.2](https://github.com/sliuhaob/ecdict-revised/releases/tag/v0.3.2)。与上一公开版相比，修订了 14,573 个词头的中文释义，保留全部 819,022 个词头。
+- `bicker` 的口角和流水声可以分别查看。`shotgun` 分为 10 个义项，`proactive` 区分主动行事、提前防范和心理学含义。修复 `constructor` 等词的查询。
+- 同一次取词已显示的单词或词组会一直保留。后续识别只追加结果，原位置出现其他拼法时用小标签补充，避免 `batter`、`as good as dead` 等已出现的结果消失。
+
+## 词形切换与快速识别
+
+- 支持 60,506 个名词词组复数。`balloon flowers` 可整组查到“桔梗”，也可以切换到 `balloon flower`。
 - 搜索或点取 `happily`、`running`，可切换到 `happy`、`run`。`leaves` 可选名词 `leaf` 或动词 `leave`。原词形的独立释义仍可查看。
 - 优先通过 Windows 英文 OCR 显示首批可点击的词框，内置模型继续补识别，保留已打开的释义和 `as good as dead` 等词组。未安装系统英文 OCR 时自动使用内置模型。
 
 ## 下载
 
-解压 `screen-word-v1.2.0-windows-x64.zip`，退出正在运行的旧版，双击 `screen-word-v1.2.0-windows-x64.exe`。词库和识别模型已内置。
+解压 `screen-word-v1.2.3-windows-x64.zip`，退出正在运行的旧版，双击 `screen-word-v1.2.3-windows-x64.exe`。词库和识别模型已内置。
 
 ## 使用
 
@@ -31,7 +36,7 @@ OBS 录制浮层时使用“显示器采集”。将它放在来源列表上方�
 
 ## 功能
 
-- 透明词框与中文释义，分批补充识别结果。
+- 同一次取词中保留已显示的单词和词组，后续结果逐批追加。相同位置的另一种拼法可点小标签查看。
 - 支持名词单复数、动词原形、副词对应形容词的切换。
 - 内置 ECDICT Revised 词库，支持多义项和输入提示。
 - 本地识别与查词，启动时默认暂停取词。

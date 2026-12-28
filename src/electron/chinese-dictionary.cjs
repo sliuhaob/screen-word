@@ -51,7 +51,7 @@ class ChineseDictionary {
     this.aliasStatement = null;
     this.lookupCache = new Map();
     this.inflectionsPath = path.join(path.dirname(this.databasePath), 'verb-inflections.json');
-    this.inflections = {};
+    this.inflections = Object.create(null);
   }
 
   open() {
@@ -62,7 +62,11 @@ class ChineseDictionary {
     this.formsStatement = this.database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='word_forms'").get()
       ? this.database.prepare('SELECT lemma, kind FROM word_forms WHERE form=? COLLATE NOCASE')
       : null;
-    if (fs.existsSync(this.inflectionsPath)) this.inflections = JSON.parse(fs.readFileSync(this.inflectionsPath, 'utf8')).forms || {};
+    if (fs.existsSync(this.inflectionsPath)) {
+      // A lookup such as "constructor" must never resolve to an inherited property.
+      const { forms } = JSON.parse(fs.readFileSync(this.inflectionsPath, 'utf8'));
+      this.inflections = Object.assign(Object.create(null), forms);
+    }
     this.directStatement = this.database.prepare(`
       SELECT word, phonetic, translation
       FROM entries
@@ -230,7 +234,7 @@ class ChineseDictionary {
     this.formsStatement = null;
     this.aliasStatement = null;
     this.lookupCache.clear();
-    this.inflections = {};
+    this.inflections = Object.create(null);
     this.database.close();
     this.database = null;
   }

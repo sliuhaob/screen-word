@@ -15,7 +15,6 @@ const {
 const { ChineseDictionary } = require('./chinese-dictionary.cjs');
 const { isValidLookupTerm, normalizeWord } = require('./dictionaries.cjs');
 const { frameFromCapture } = require('./ocr-frame.cjs');
-const { lookupWords } = require('./screen-ocr.cjs');
 const { MouseSideHotkey } = require('./mouse-hotkey.cjs');
 const { HotkeyManager, readBinding, writeBinding, bindingLabel } = require('./hotkeys.cjs');
 const { fitWindowToContent } = require('./window-layout.cjs');
@@ -339,7 +338,7 @@ function scanScreen({ display, frameProvider, onResult = async () => {} } = {}) 
       if (stopped()) return { ok: false, stopped: true };
       const publish = async (result, complete) => {
         if (stopped()) return;
-        const clickableWords = lookupWords(result.words, term => chineseDictionary.lookup(term));
+        const { clickableWords } = result;
         runtime.latestCapture = {
           width: capture.width, height: capture.height, displayId: capture.displayId,
           bounds: capture.bounds, words: clickableWords,

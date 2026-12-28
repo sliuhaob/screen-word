@@ -6,12 +6,13 @@ after(()=>dictionary.close());
 test('all declared forms offer the literal form and every verified lemma',()=>{
   const forms=JSON.parse(fs.readFileSync(path.resolve(__dirname,'resources/verb-inflections.json'),'utf8')).forms;
   let count=0;
+  assert.deepEqual(forms.constructor,[]);
   for(const[form,items]of Object.entries(forms)){
     const r=dictionary.lookup(form,{manual:true});
     assert.ok(r.found,form);
     assert.ok(r.entries.some(e=>e.headword===form&&!e.isInflection),form+' original');
     for(const item of items)assert.ok(r.entries.some(e=>e.headword===item.lemma&&e.isInflection),form+' -> '+item.lemma);
-    assert.ok(r.entries.every(e=>e.translations.length>0),form+' meanings');count++;
+    assert.ok(r.entries.every(e=>e.translations.length>0),form+' meanings');if(items.length)count++;
   }
   console.log('Verified complete switch coverage: '+count+' forms');
 });
@@ -84,4 +85,67 @@ test('smash separates sound, strike, sports, financial and figurative senses wit
   assert.notEqual(pick('vt',/打碎/),pick('vt',/击溃/));
   assert.notEqual(pick('vi',/碎裂/),pick('vi',/破产/));
   assert.equal(dictionary.lookup('as good as dead').translations.length,1);
+});
+test('shotgun and related expressions keep independent selectable translations',()=>{
+  const meanings=term=>dictionary.lookup(term,{manual:true}).entries.find(e=>e.headword===term && !e.isInflection).translations;
+  const list=meanings('shotgun');
+  const separate=(rows,patterns)=>{
+    const matches=patterns.map(re=>rows.findIndex(x=>re.test(x)));
+    assert.ok(!matches.includes(-1),rows.join('\n'));
+    assert.equal(new Set(matches).size,patterns.length);
+  };
+  separate(list,[/^n\. 霰弹枪/,/副驾驶座/,/阵型/,/射击/,/威胁/,/灌下/,/被迫/,/仓促/,/针对性/,/狭长/]);
+  assert.doesNotMatch(list.join(''),/媒人/);
+  separate(meanings('ride shotgun'),[/副驾驶/,/押车/]);
+  separate(meanings('shotgun wedding'),[/奉子成婚/,/妥协/,/合并/]);
+  separate(meanings('shotguns'),[/复数/,/第三人称单数/]);
+  assert.doesNotMatch(meanings('shotguns').join(''),/婚礼|奉子/);
+  assert.ok(dictionary.lookup('shotguns',{manual:true}).entries.some(e=>e.headword==='shotgun'&&e.isInflection));
+});
+test('different referents, actions and figurative meanings are split while close synonyms stay together',()=>{
+  for(const [term,patterns] of [
+    ['batter',[/击球员，打击手/,/^n\..*面糊/,/连续猛击/,/重创/,/裹上面糊/]],
+    ['coach',[/^n\. 教练/,/辅导老师/,/长途客车/,/四轮大马车/]],
+    ['date',[/^n\. 约会$/,/^n\. 约会对象$/,/椰枣/,/海枣树/]],
+    ['babyface',[/^n\. 娃娃脸$/,/娃娃脸的人/]],
+    ['asks',[/询问/,/请求/,/邀请/,/要价/]],
+    ['die',[/^n\. 一颗骰子/,/冲模/,/裸片/]],
+    ['branch',[/^n\. 树枝/,/支流/,/分店/,/分部/]],
+    ['ran',[/开动（机器）/,/运行（程序）/]],
+    ['twilight',[/暮光/,/晨曦/,/衰落期，暮年/]],
+  ]){
+    const items=dictionary.lookup(term,{manual:true}).entries.find(e=>e.headword===term&&!e.isInflection).translations;
+    const indexes=patterns.map(re=>items.findIndex(s=>re.test(s)));
+    assert.ok(!indexes.includes(-1),term);
+    assert.equal(new Set(indexes).size,patterns.length,term);
+  }
+});
+
+test('revised entries keep unrelated senses separate and related variants accessible',()=>{
+  for(const [word,patterns] of Object.entries({
+    bicker:[/斗嘴/,/潺潺而流/,/闪动/,/口角/,/流水声/],
+    bickered:[/斗嘴/,/潺潺而流/,/闪动/],
+    proactive:[/积极主动/,/事先/,/前摄/],
+    attaches:[/附上/,/使馆随员/],
+    snake:[/蛇/,/阴险/],
+  })){
+    const rows=dictionary.lookup(word,{manual:true}).entries.find(e=>e.headword===word&&!e.isInflection).translations;
+    const hits=patterns.map(re=>rows.findIndex(row=>re.test(row)));
+    assert.ok(!hits.includes(-1),word);
+    assert.equal(new Set(hits).size,patterns.length,word);
+    if(word==='bicker')assert.equal(rows.length,5);
+  }
+});
+test('constructor and compounds work even with a legacy verb map',()=>{
+  const isolated=new ChineseDictionary({dictionaryPath:dictionary.databasePath});
+  try {
+    isolated.open();
+    delete isolated.inflections.constructor;
+    for(const word of ['constructor','constructor operation']){
+      const result=isolated.lookup(word,{manual:true});
+      assert.equal(result.found,true,word);
+      assert.equal(result.headword,word);
+      assert.equal(result.isInflection,false);
+    }
+  } finally {isolated.close();}
 });

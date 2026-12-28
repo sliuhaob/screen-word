@@ -22,8 +22,8 @@ function checkRuntimePackage(name) {
 }
 checkRuntimePackage('tesseract.js');
 assert.ok(asar.listPackage(archive).some(file => file.replaceAll('\\', '/').startsWith('/node_modules/tesseract.js-core/') && file.endsWith('.wasm')));
-assert.equal(hash(fs.readFileSync(path.join(resources,'dictionary/ecdict.sqlite'))),'dcc30ecc3c4b40762f215401aaa9db2fc565e9722935f2a921f423c991ee2003');
-assert.equal(hash(fs.readFileSync(path.join(resources,'dictionary/verb-inflections.json'))),'5bc7679318280f0794568cfa1ad9f51dbd8fcdf280a1bb06dc093120fd1520ea');
+assert.equal(hash(fs.readFileSync(path.join(resources,'dictionary/ecdict.sqlite'))),'c967057cde3a616b9870957b10e0cc8be3b9b5605ddf4fd8f7f39df5964e7832');
+assert.equal(hash(fs.readFileSync(path.join(resources,'dictionary/verb-inflections.json'))),'57cabe96d75a6b7fadcc191ccb8adc359d8c925176c574138e75bfde6263ee39');
 for(const file of ['APPLICATION-LICENSE.txt','THIRD_PARTY_NOTICES.md','dictionary/ECDICT-LICENSE.txt','dictionary/ECDICT-CORRECTIONS-LICENSE.txt','dictionary/NOTICE.md'])assert.ok(fs.existsSync(path.join(resources,file)),file);
 const core=JSON.parse(fs.readFileSync(path.join(root,'.qa/core.json'))),ui=JSON.parse(fs.readFileSync(path.join(root,'ui-test-result.json'))),startup=JSON.parse(fs.readFileSync(path.join(root,'startup-test-result.json'))),ocr=JSON.parse(fs.readFileSync(path.join(root,'.qa/ocr.json')));
 assert.ok(core.passed&&ui.passed&&startup.passed&&ocr.passed);assert.ok(startup.contentProtectionDisabled&&startup.captureOverlayHidden&&startup.generationsClickable&&startup.representsWhole&&startup.startupPaused);

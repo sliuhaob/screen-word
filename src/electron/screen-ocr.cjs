@@ -4,6 +4,7 @@ const { mergeOcrWords, overlap } = require('./ocr-merge.cjs');
 const { expandCompoundWords } = require('./ocr-utils.cjs');
 const { detectDictionaryPhrases } = require('./phrase-utils.cjs');
 const { planRecovery, acceptRecovery } = require('./ocr-recovery.cjs');
+const { appendWordBatch } = require('../desktop/word-batches.js');
 function lookupWords(words, lookup) {
   return detectDictionaryPhrases(expandCompoundWords(words, lookup), lookup, 5, { preserveWords: true });
 }
@@ -21,6 +22,7 @@ class ScreenOcrPipeline {
     this.recognizer = recognizer;
     this.supplementRecognizer = supplementRecognizer;
     this.preview = preview;
+    this.lookup = lookup;
     this.cache = null;
     this.mergeOptions = lookup ? { isKnownWord: word => Boolean(lookup(word)?.found) } : {};
   }
@@ -58,10 +60,18 @@ class ScreenOcrPipeline {
     const key = createHash('sha256').update(`${capture.width}:${capture.height}:`)
       .update(capture.buffer).digest('hex');
     if (this.cache?.key === key) return { ...this.cache.result, cached: true };
+    // Keep the best raw tokens for line/phrase detection and local retries.
+    // The buttons already offered to the user form a separate, growing list.
+    let shown = [];
+    const forDisplay = result => {
+      const batch = this.lookup ? lookupWords(result.words, this.lookup) : result.words;
+      shown = appendWordBatch(shown, batch);
+      return { ...result, clickableWords: shown };
+    };
     const previewWords = this.preview && capture.makePreview ? await this.readPreview(capture) : [];
     if (shouldStop()) return { stopped: true };
     if (previewWords.length && onPartial) {
-      await onPartial({ words: previewWords, stage: 'preview', mode: 'bright-text', complete: false, cached: false });
+      await onPartial(forDisplay({ words: previewWords, stage: 'preview', mode: 'bright-text', complete: false, cached: false }));
       if (shouldStop()) return { stopped: true };
     }
     const enhanced = capture.makeSupplement();
@@ -74,7 +84,7 @@ class ScreenOcrPipeline {
       publication = publication.then(async () => {
         if (shouldStop() || publicationError || !relevant()) return;
         const words = getWords();
-        if (words.length) await onPartial({ words, stage, mode: enhanced.mode, complete: false, cached: false });
+        if (words.length) await onPartial(forDisplay({ words, stage, mode: enhanced.mode, complete: false, cached: false }));
       }).catch(error => { publicationError ||= error; });
     };
     const observe = (job, original) => job.then(result => {
@@ -143,8 +153,8 @@ class ScreenOcrPipeline {
     await publication;
     if (shouldStop()) return { stopped: true };
     if (publicationError) throw publicationError;
-    const result = { words, stage: 'final', mode: enhanced.mode, cached: false, complete: true, degraded,
-      recovery: { attempted: planned.length, accepted: verifiedWords.map(w => w.text) } };
+    const result = forDisplay({ words, stage: 'final', mode: enhanced.mode, cached: false, complete: true, degraded,
+      recovery: { attempted: planned.length, accepted: verifiedWords.map(w => w.text) } });
     // Retry a failed lane on the next key press, even on an unchanged screen.
     if (!degraded) this.cache = { key, result };
     return result;

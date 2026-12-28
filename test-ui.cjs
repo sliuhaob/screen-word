@@ -112,6 +112,17 @@ async function main() {
     await mainRun("resultBox.querySelector("+JSON.stringify(selector)+").click()");
     check(await mainRun("resultBox.querySelector('h3').textContent==="+JSON.stringify(base)),'show selected lemma '+base);
   }
+  await mainRun("searchInput.value='bicker';document.getElementById('searchForm').requestSubmit()");
+  await sleep(320);
+  const bickerRows=await mainRun("[...resultBox.querySelectorAll('.meanings li')].map(el=>el.innerText)");
+  check(bickerRows.length===5 && ['斗嘴','潺潺而流','闪动','口角','流水声'].every((s,i)=>bickerRows[i].includes(s)), 'bicker has five distinct meanings');
+  fs.writeFileSync(path.join(__dirname,'.qa/bicker.png'),(await mainWindow.webContents.capturePage()).toPNG());
+  await mainRun("searchInput.value='shotgun';document.getElementById('searchForm').requestSubmit()");
+  await sleep(320);
+  const shotgunRows=await mainRun("[...resultBox.querySelectorAll('.meanings li')].map(el=>el.innerText)");
+  check(shotgunRows.length===10 && !shotgunRows.join('').includes('媒人'),'shotgun meanings and correction');
+  check(new Set(['副驾驶座','霰弹枪阵型','被迫的','仓促安排的','缺乏针对性'].map(t=>shotgunRows.findIndex(x=>x.includes(t)))).size===5 && ['副驾驶座','霰弹枪阵型','被迫的','仓促安排的','缺乏针对性'].every(t=>shotgunRows.some(x=>x.includes(t))),'shotgun independent rows');
+  fs.writeFileSync(path.join(__dirname,'.qa/shotgun.png'),(await mainWindow.webContents.capturePage()).toPNG());
   await mainRun("searchInput.value='smash';document.getElementById('searchForm').requestSubmit()");await sleep(170);
   check(await mainRun("resultBox.querySelectorAll('.meanings li').length===25 && resultBox.innerText.includes('哗啦声')"),'smash meanings displayed individually');
   await sleep(180);
@@ -220,7 +231,7 @@ async function main() {
   await run("window.stablePhrase = document.querySelector('.phrase-box')");
   const revisedWords = [...words.words.slice(0, 2), { ...words.words[2], text: 'alacrity', x: 1042 }, { text: 'new', x: 800, y: 210, width: 80, height: 40 }];
   overlay.webContents.send('overlay:words', { ...words, revision: 2, words: revisedWords }); await sleep(100);
-  check(await run("document.querySelector('[data-word=new]') && !document.querySelector('[data-word=alacrity]') && selected === window.activeAnchor && selected.isConnected"), 'later batch adds unrelated words and defers active anchor correction');
+  check(await run("document.querySelector('[data-word=new]') && document.querySelector('.alternative-box[data-word=alacrity]') && selected === window.activeAnchor && selected.isConnected"), 'a later reading has its own button beside the active word');
   check(await run("composing && lookupWord.value==='正在输入' && lookupWord.selectionStart===2 && document.activeElement===lookupWord && body.innerText===window.savedMeaning"), 'real incremental update preserves IME, caret, focus and definition');
   check(edits.length===editsBeforeUpdate, 'incremental update does not toggle editing');
   check(await run("document.querySelector('.phrase-box')===window.stablePhrase"), 'unchanged buttons retain their DOM identity');
@@ -235,7 +246,8 @@ async function main() {
   fs.writeFileSync(path.join(__dirname, '释义卡预览.png'), (await within(overlay.webContents.capturePage(), 'definition preview')).toPNG());
   await run("document.getElementById('closeCardButton').click()"); await sleep(50);
   check(await run('card.hidden'), 'close card');
-  check(await run("!document.querySelector('[data-word=alacritously]') && document.querySelector('[data-word=alacrity]')"), 'closing definition applies deferred correction');
+  check(await run("document.querySelector('[data-word=alacritously]') === window.activeAnchor && document.querySelectorAll('[data-word=alacrity]').length === 1"), 'closing the definition keeps both readings');
+  check(await run("['alacritously','alacrity'].every(text => { const b=layer.querySelector('[data-word='+text+']'),r=b.getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===b; })"), 'both readings remain independently clickable');
   check(edits.includes(true) && edits.at(-1) === false, 'editing state released');
   await run("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))"); await sleep(50);
   check(cancels === 1, 'escape exits');
@@ -263,6 +275,20 @@ async function main() {
   check(await run('surface.hidden && !layer.children.length'), 'late higher revision cannot reopen a cancelled request');
   overlay.webContents.send('overlay:words', { ...words, requestId: 4 }); await sleep(100);
   check(wordsAcks.some(a => a.id === 4 && a.ok) && await run('!surface.hidden && layer.children.length===3'), 'fresh result recovers after cancellation');
+  const batterBatch = { ...words, requestId: 5, words: [
+    { text: 'batter', x: 458, y: 130, width: 108, height: 30 },
+    { text: "batter's box", isPhrase: true, x: 660, y: 129, width: 231, height: 31 },
+  ] };
+  await run(`renderWords(${JSON.stringify(batterBatch)})`);
+  await run("window.firstButtons = [...layer.children]");
+  await run(`renderWords(${JSON.stringify({ ...batterBatch, revision: 2, words: [
+    { ...batterBatch.words[0], x: 460 }, { text: 'later', x: 680, y: 340, width: 90, height: 30 },
+  ] })})`);
+  await run(`renderWords(${JSON.stringify({ ...batterBatch, revision: 3, words: [], complete: true })})`);
+  check(await run("layer.childElementCount===3 && window.firstButtons.every((b,i)=>b===layer.children[i]) && document.getElementById('frameStatus').textContent.includes('点击')"), 'batter and its phrase survive a shifted duplicate, an omission and an empty final batch');
+  await run("window.firstButtons[0].click()");
+  await eventually(() => run("!card.hidden && lookupWord.value==='batter' && body.querySelector('.meanings')!==null"));
+  check(await run("selected===window.firstButtons[0]"), 'the original batter button still looks up the word');
 
   // Verify the packaged Tesseract worker and language data without reading the desktop.
   const caption = new BrowserWindow({ width: 1200, height: 220, show: false, webPreferences: { offscreen: true, nodeIntegration: false, contextIsolation: true, sandbox: true } });

@@ -8,6 +8,8 @@ const { extractWordsFromBlocks } = require('./src/electron/ocr-utils.cjs');
 const { planRecovery, acceptRecovery, MAX_RETRIES } = require('./src/electron/ocr-recovery.cjs');
 const { WindowsOcr, captionWords } = require('./src/electron/windows-ocr.cjs');
 const { frameFromCapture } = require('./src/electron/ocr-frame.cjs');
+const { appendWordBatch } = require('./src/desktop/word-batches.js');
+const { labelRect } = require('./src/desktop/frame-layout.js');
 const word = (text, x, overrides = {}) => ({ text, x, y: 10, width: 40, height: 20, confidence: 85, lineId: '0', tokenIndex: x / 50, ...overrides });
 test('merge supplements missing words and deduplicates geometry', () => {
   const merged = mergeOcrWords([word('public', 0), word('updated', 50)], [word('public', 1), word('new', 100), word('noisy', 0, { confidence: 70 })]);
@@ -68,7 +70,7 @@ test('locked words outrank later overlapping words; only verified words replace 
   assert.equal('locked' in mergeOcrWords([], [shown], { lockedWords: [shown] })[0], false);
 });
 
-test('a shown fragment stays visible while re-read and is replaced only by a verified crop', async () => {
+test('a verified whole word updates the raw tokens but leaves the first-pass button accessible', async () => {
   const part = word('ents', 95, { width: 45, confidence: 95 }), full = word('represents', 0, { width: 140, confidence: 96 });
   let finishRaw;
   const raw = { recognize: (_buffer, options) => options.pageSegMode === '7'
@@ -86,6 +88,59 @@ test('a shown fragment stays visible while re-read and is replaced only by a ver
   assert.deepEqual(partials.map(p => [p.stage, p.words.map(w => w.text)]), [['first-pass', ['ents']], ['merged', ['ents']]]);
   assert.deepEqual(result.recovery, { attempted: 1, accepted: ['represents'] });
   assert.deepEqual(result.words.map(w => w.text), ['represents']);
+  assert.deepEqual(result.clickableWords.map(w => w.text), ['ents', 'represents']);
+  assert.equal(result.clickableWords[1].isAlternative, true);
+});
+
+test('batter stays clickable through a conflicting crop, replay and an unrelated next capture', async () => {
+  const first = word('batter', 916, { y: 261, width: 215, height: 59, confidence: 0, tokenIndex: 0 });
+  const low = { ...first, x: 918, text: 'better', confidence: 20 };
+  const later = word('later', 1300, { y: 261, height: 59 });
+  const lookup = headword => ({ found: ['batter', 'better', 'later'].includes(headword), headword });
+  let nextPage = false;
+  const preview = { recognize: async () => nextPage ? [] : [first] };
+  const lane = () => ({ recognize: async (_buffer, options) => {
+    if (options.pageSegMode === '7') return { words: [{ ...low, x: 0, y: 0, confidence: 97 }] };
+    return nextPage ? { words: [later] } : { words: [later], candidates: [later, low] };
+  } });
+  const pipeline = new ScreenOcrPipeline(lane(), lane(), { preview, lookup });
+  const frame = { ...capture(), width: 2559, height: 1599, makePreview: () => ({}),
+    makeCrop: c => ({ ...c, buffer: Buffer.from('crop') }) };
+  const stages = [];
+  const final = await pipeline.recognize(frame, { onPartial: result => stages.push(result) });
+  assert.deepEqual(stages.map(r => r.stage), ['preview', 'merged']);
+  assert.deepEqual(final.recovery.accepted, ['better']);
+  assert.deepEqual([...stages, final].map(r => r.clickableWords.map(w => w.text)),
+    [['batter'], ['batter', 'later'], ['batter', 'later', 'better']]);
+  assert.equal(final.clickableWords[0], stages[0].clickableWords[0]);
+  assert.equal(final.clickableWords[2].isAlternative, true);
+  const cached = await pipeline.recognize(frame);
+  assert.ok(cached.cached);
+  assert.deepEqual(cached.clickableWords, final.clickableWords);
+  nextPage = true;
+  const fresh = await pipeline.recognize({ ...frame, buffer: Buffer.from('other page') });
+  assert.deepEqual(fresh.clickableWords.map(w => w.text), ['later']);
+});
+
+test('a longer phrase does not remove a shorter one and empty updates cannot clear a frame', () => {
+  const first = [word('as', 0), word('good', 50), word('as', 100)];
+  const lookup = headword => ({ found: ['as good as','as good as dead'].includes(headword), headword });
+  const shown = appendWordBatch([], lookupWords(first, lookup));
+  const more = lookupWords([...first, word('dead', 150)], lookup);
+  assert.equal(more.some(w => w.text === 'as good as'), false);
+  const combined = appendWordBatch(shown, more.map(w => ({ ...w, x: w.x + 2, y: w.y - 1 })));
+  assert.equal(combined.filter(w => w.text === 'as').length, 2);
+  assert.deepEqual(combined.filter(w => w.isPhrase).map(w => w.text), ['as good as', 'as good as dead']);
+  assert.deepEqual(combined.slice(0, shown.length), shown);
+  assert.deepEqual(appendWordBatch(combined, []), combined);
+  assert.deepEqual(appendWordBatch(combined, combined), combined);
+});
+
+test('adjacent alternatives keep an earlier label reachable even along the top edge', () => {
+  const a = labelRect(115, 2, 42, 38, [], 200, 140);
+  const b = labelRect(115, 2, 42, 38, [a], 200, 140);
+  assert.ok(a.top >= 38 && b.top >= 38);
+  assert.ok(b.left >= a.left + a.width || a.left >= b.left + b.width || b.top >= a.top + a.height);
 });
 test('partial-overlap noise cannot interrupt a shown phrase in either lane order', async () => {
   // Recorded 1920x1200 and 2048x1280 failures: all four words survived,

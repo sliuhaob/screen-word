@@ -8,7 +8,6 @@ const body = document.getElementById('definitionBody');
 let payload = null;
 let latestRequestId = 0;
 let renderEpoch = 0;
-let latestWords = null;
 const surface = document.getElementById('surface');
 let selected = null;
 let selectedWord = '';
@@ -41,7 +40,6 @@ function hideCard() {
   selected?.classList.remove('selected');
   selected = null;
   selectedWord = '';
-  if (latestWords) reconcileWords(latestWords);
 }
 function selectWord(button, word) {
   clearTimeout(timer);
@@ -59,8 +57,6 @@ function selectWord(button, word) {
   card.hidden = false;
   requestAnimationFrame(positionCard);
   window.wordOverlay.lookup(selectedWord);
-  // Switching away releases any deferred correction at the previous anchor.
-  if (latestWords) reconcileWords(latestWords);
 }
 function renderDefinition(result) {
   if (card.hidden || result?.word !== selectedWord) return;
@@ -109,14 +105,6 @@ function renderDefinition(result) {
   }
   choose(result.ambiguous ? entries[0] : entries.find((e) => e.headword === result.headword) || entries[0]);
 }
-function positionButton(button) {
-  const w = button.ocrWord;
-  const { scaleX, scaleY } = frameLayout(payload.captureWidth, payload.captureHeight, innerWidth, innerHeight);
-  button.style.left = `${Math.max(0, w.x * scaleX - (w.isPhrase ? 0 : 4))}px`;
-  button.style.top = `${Math.max(2, w.y * scaleY - (w.isPhrase ? 24 : 4))}px`;
-  button.style.width = w.isPhrase ? '42px' : `${Math.max(16, w.width * scaleX + 8)}px`;
-  button.style.height = w.isPhrase ? '20px' : `${Math.max(16, w.height * scaleY + 8)}px`;
-}
 function positionToolbar() {
   const toolbar = document.querySelector('.toolbar');
   const { width, height } = toolbar.getBoundingClientRect();
@@ -132,38 +120,8 @@ function positionToolbar() {
 function clearWords() {
   renderEpoch++;
   surface.hidden = true;
-  latestWords = null;
   hideCard(); payload = null; layer.replaceChildren();
   document.getElementById('frameStatus').textContent = '正在识别…';
-}
-const wordKey = w => JSON.stringify([w.text, Boolean(w.isPhrase), w.surfaceText || '', w.x, w.y, w.width, w.height]);
-function overlapsAnchor(word, anchor) {
-  const area = Math.max(0, Math.min(word.x + word.width, anchor.x + anchor.width) - Math.max(word.x, anchor.x))
-    * Math.max(0, Math.min(word.y + word.height, anchor.y + anchor.height) - Math.max(word.y, anchor.y));
-  return area / Math.max(1, Math.min(word.width * word.height, anchor.width * anchor.height)) >= .35;
-}
-function reconcileWords(words) {
-  const protectedAnchor = !card.hidden && selected?.isConnected ? selected : null;
-  const wanted = new Set(words.map(wordKey));
-  const existing = new Map([...layer.children].map(b => [b.wordKey, b]));
-  for (const [key, b] of existing) if (!wanted.has(key) && b !== protectedAnchor) b.remove();
-  for (const word of words) {
-    const key = wordKey(word);
-    if (existing.has(key)) continue;
-    // Keep the active word/card stable. Apply a conflicting correction when
-    // that card closes or the user selects another word, never during IME.
-    if (protectedAnchor && overlapsAnchor(word, protectedAnchor.ocrWord)) continue;
-    const b = document.createElement('button');
-    b.type = 'button'; b.wordKey = key; b.ocrWord = word;
-    b.className = `word-box${word.isPhrase ? ' phrase-box' : ''}`;
-    b.dataset.word = word.text;
-    b.title = word.surfaceText && word.surfaceText !== word.text ? `${word.surfaceText} → ${word.text}` : word.text;
-    b.setAttribute('aria-label', `查询 ${b.title}`);
-    if (word.isPhrase) b.textContent = '词组';
-    positionButton(b);
-    b.addEventListener('click', () => selectWord(b, b.ocrWord));
-    layer.append(b);
-  }
 }
 async function renderWords(value) {
   if (!Number.isInteger(value?.requestId) || value.requestId < latestRequestId
@@ -178,11 +136,10 @@ async function renderWords(value) {
   if (newRequest) { latestRequestId = value.requestId; clearWords(); }
   const epoch = ++renderEpoch;
   payload = { requestId: value.requestId, revision: value.revision, captureWidth: value.captureWidth, captureHeight: value.captureHeight, complete: value.complete };
-  latestWords = value.words;
+  appendWordButtons(layer, payload, value.words, selectWord);
   document.getElementById('cancelButton').textContent = value.bindingLabel === 'Esc' ? '退出 · Esc' : `退出 · ${value.bindingLabel || '取词键'} / Esc`;
   document.getElementById('frameStatus').textContent = value.complete
-    ? (value.words.length ? '点击单词或词组' : '未识别到英文 · 按 Esc 退出') : '点击单词或词组 · 继续识别中…';
-  reconcileWords(latestWords);
+    ? (layer.childElementCount ? '点击单词或词组' : '未识别到英文 · 按 Esc 退出') : '点击单词或词组 · 继续识别中…';
   surface.hidden = false;
   if (card.hidden) positionToolbar();
   // Wait through a layout/paint opportunity before exposing the reused window.
@@ -212,7 +169,7 @@ window.wordOverlay.onWords(renderWords);
 window.wordOverlay.onClear(clearWords);
 window.wordOverlay.onDefinition(renderDefinition);
 window.addEventListener('resize', () => {
-  for (const b of layer.children) positionButton(b);
+  if (payload) positionWordButtons(layer, payload);
   positionToolbar();
   positionCard();
 });

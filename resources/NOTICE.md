@@ -1,11 +1,16 @@
-# 离线词库 v0.3.0
+# 离线词库 v0.3.2
 
-由 [ECDICT Revised v0.2.0](https://github.com/sliuhaob/ecdict-revised/releases/tag/v0.2.0) 在本地继续修订。保留前 76 批分义修订，全库筛查 758,497 条，修订 18,907 个已有词头，新增 60,506 条名词词组复数。
+内置 [ECDICT Revised v0.3.2](https://github.com/sliuhaob/ecdict-revised/releases/tag/v0.3.2)。与公开版 v0.3.0 相比，14,573 个词头的中文释义有修订。bicker 的口角与流水声分别显示，shotgun 有 10 个可选义项，proactive 区分主动行事、提前防范和心理学含义。
 
-本版共 819,022 个词条，64,828 条别名，125,767 条带类型的词形对应关系。沿用原有 17,436 个动词词形记录。按词性、词形标注和语义线索筛查，重点词条另行校订。自动生成的对应关系及分义仍可能有遗漏或误判。
+共 819,022 个词头、64,828 条别名、125,767 条带类型的词形关系。保留 17,436 个动词词形，另用空列表标识 constructor 没有动词变形。全库采用自动筛查和重点校订，可能有遗漏或误判。
 
-SQLite SHA-256  dcc30ecc3c4b40762f215401aaa9db2fc565e9722935f2a921f423c991ee2003
+SQLite SHA-256  c967057cde3a616b9870957b10e0cc8be3b9b5605ddf4fd8f7f39df5964e7832
 
+词形表 SHA-256  57cabe96d75a6b7fadcc191ccb8adc359d8c925176c574138e75bfde6263ee39
+
+- **Qwen**，[Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507)。仅用于本地辅助筛选疑似合并的义项。程序未内置该模型。
+
+- **BAAI**，[bge-small-zh-v1.5](https://huggingface.co/BAAI/bge-small-zh-v1.5)。仅在本地筛查时辅助比较释义，程序未内置该模型。
 - **Francis Bond 和 Shan Wang**，[Chinese Open WordNet](https://bond-lab.github.io/cow/)，2013–2014。用于辅助辨认同义词，见 COW-LICENSE.txt。
 - **LemmInflect**，[词形数据](https://github.com/bjascob/LemmInflect)，0.2.4。仅在本地构建时参考词形表，见 LEMMINFLECT-LICENSE.txt。
 - **ECDICT / Linwei**：[skywind3000/ECDICT](https://github.com/skywind3000/ECDICT)，MIT，见 `ECDICT-LICENSE.txt`。

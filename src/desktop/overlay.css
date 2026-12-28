@@ -12,6 +12,19 @@ html, body, #surface { background: transparent; }
 .word-box:hover, .word-box:focus-visible, .word-box.selected { z-index: 10; border: 2px solid #15bb81; background: #22ce9130; outline: 0; box-shadow: 0 0 0 2px #16ad7e25; }
 .word-box:hover::after { content: attr(data-word); position: absolute; left: 0; bottom: calc(100% + 5px); padding: 4px 7px; border-radius: 5px; background: #233f34; color: #fff; font-size: 12px; white-space: nowrap; }
 .phrase-box { z-index: 12; border: 1px solid #706cd1; background: #625dc5e8; border-radius: 6px; color: white; font-size: 10px; }
+.word-box.alternative-box {
+  z-index: 12;
+  padding: 0 5px;
+  border: 1px solid #9ce4ce;
+  border-radius: 6px;
+  color: white;
+  background: #16644ef2;
+  font: 600 12px/1 "Segoe UI", sans-serif;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.word-box.alternative-box:hover, .word-box.alternative-box:focus-visible { background: #0f493c; }
 #definitionCard { position: absolute; z-index: 1100; width: min(390px, calc(100vw - 24px)); max-height: calc(100vh - 90px); overflow: auto; border: 1px solid #d5ded5; border-radius: 16px; background: #fffefbfA; color: #293e34; box-shadow: 0 14px 55px #07190f40; cursor: default; }
 [hidden] { display: none !important; }
 header { display: flex; align-items: flex-start; gap: 12px; padding: 18px; border-bottom: 1px solid #e6e9e1; }
